@@ -381,21 +381,21 @@
           `<button onclick="openBal('${ym}','${focus}')" class="${CARD} text-left w-full hover:border-red-400 transition"><div class="flex items-center justify-between text-xs text-slate-500">${label}<i data-lucide="${icon}" class="h-4 w-4 text-red-600"></i></div><div class="mt-1 text-xl font-bold ${color}">${val}</div><div class="text-xs text-slate-500 mt-1">${sub}</div>${extra}</button>`;
         const split = (n, cash) => "NADRA " + fmt(n) + " &nbsp;|&nbsp; Cash " + fmt(cash);
         const opening = b
-          ? card("bo_n", "Opening balance", "log-in", fmt(Number(b.nadra_open) + Number(b.cash_open)), split(b.nadra_open, b.cash_open))
-          : card("bo_n", "Opening balance", "log-in", "Not set", "Tap to enter the start-of-month balances", "", "text-amber-600");
+          ? card("open", "Opening balance", "log-in", fmt(Number(b.nadra_open) + Number(b.cash_open)), split(b.nadra_open, b.cash_open))
+          : card("open", "Opening balance", "log-in", "Not set", "Tap to enter the start-of-month balances", "", "text-amber-600");
         const closing = hasClose(b)
           ? card(
-              "bc_n",
+              "close",
               "Closing balance",
               "log-out",
               fmt(c.actual),
               split(b.nadra_close, b.cash_close),
               `<div class="mt-2 inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold bg-slate-100 dark:bg-slate-800 ${diffColor(c.diff)}">${diffText(c.diff)}</div>`,
             )
-          : card("bc_n", "Closing balance", "log-out", "Not entered", "Count NADRA balance and drawer cash at month end", "", "text-slate-400");
+          : card("close", "Closing balance", "log-out", "Not entered", "Count NADRA balance and drawer cash at month end", "", "text-slate-400");
         const calc = c
-          ? card("bo_n", "Calculated balance", "calculator", fmt(c.expected), "Opening " + fmt(Number(b.nadra_open) + Number(b.cash_open)) + " + this month " + fmt(c.t.net))
-          : card("bo_n", "Calculated balance", "calculator", "–", "Available once the opening balance is set", "", "text-slate-400");
+          ? card("calc", "Calculated balance", "calculator", fmt(c.expected), "Opening " + fmt(Number(b.nadra_open) + Number(b.cash_open)) + " + this month " + fmt(c.t.net))
+          : card("calc", "Calculated balance", "calculator", "–", "Available once the opening balance is set", "", "text-slate-400");
         return `<div><div class="flex flex-wrap items-center justify-between gap-2 mb-3"><div class="text-sm font-semibold">${monthName(ym)} balances</div><div class="text-xs text-slate-400">Tap a card to update</div></div>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">${opening}${calc}${closing}</div></div>`;
       }
@@ -408,7 +408,20 @@
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") closeModal();
       });
-      function openBal(ym, focus) {
+      function closeDiff(exp) {
+        const v = (id) => document.getElementById(id).value,
+          el = document.getElementById("cdiff");
+        if (!el) return;
+        if (v("bc_n") === "" && v("bc_c") === "") {
+          el.innerHTML = "Calculated total <b>" + fmt(exp) + "</b>";
+          return;
+        }
+        const act = (+v("bc_n") || 0) + (+v("bc_c") || 0),
+          d = act - exp;
+        el.innerHTML = `Calculated <b>${fmt(exp)}</b>, entered <b>${fmt(act)}</b><div class="mt-1 font-semibold ${diffColor(d)}">${diffText(d)}</div>`;
+      }
+      // kind: "open" (opening balances), "close" (closing balances), "calc" (read-only calculation)
+      function openBal(ym, kind) {
         if (BALERR) {
           alert("The balances table is missing. Run update.sql in Supabase first.");
           return;
@@ -416,10 +429,48 @@
         closeModal();
         const b = BAL[ym],
           pv = BAL[prevMonth(ym)],
-          sugg = !b && hasClose(pv);
+          sugg = !b && hasClose(pv),
+          c = balCheck(ym);
         const val = (x, fb) => (x !== undefined && x !== null ? x : fb);
         const f = (id, v) =>
           `<input id="${id}" type="number" min="0" step="any" value="${v}" placeholder="0" class="${I}">`;
+        const head = (t) =>
+          `<div class="flex items-start justify-between"><div><div class="font-semibold">${t}</div><div class="text-xs text-slate-500">${monthName(ym)}</div></div><button onclick="closeModal()" aria-label="Close" class="p-1 text-slate-400 hover:text-red-600"><i data-lucide="x" class="h-5 w-5"></i></button></div>`;
+        const needOpen = (t) =>
+          head(t) +
+          `<p class="text-sm text-slate-500">Set the opening balance first.</p><button onclick="openBal('${ym}','open')" class="${BTN} bg-red-600 text-white w-full">Set opening balance</button>`;
+        const save = `<button onclick="saveBal('${ym}','${kind}')" class="${BTN} bg-red-600 text-white w-full"><i data-lucide="save" class="h-4 w-4"></i>Save</button>`;
+        let body;
+        if (kind === "open")
+          body =
+            head("Opening balance") +
+            (sugg ? `<p class="text-xs text-amber-600">Filled in from last month's closing. Check and save.</p>` : "") +
+            `<div class="grid grid-cols-2 gap-4">${lbl("NADRA balance (Rs)", f("bo_n", val(b && b.nadra_open, sugg ? pv.nadra_close : "")))}${lbl("Drawer cash (Rs)", f("bo_c", val(b && b.cash_open, sugg ? pv.cash_close : "")))}</div>` +
+            save;
+        else if (kind === "close")
+          body = !b
+            ? needOpen("Closing balance")
+            : head("Closing balance") +
+              `<p class="text-xs text-slate-500">Count your NADRA balance and drawer cash at the end of the month.</p>
+      <div class="grid grid-cols-2 gap-4" oninput="closeDiff(${c.expected})">${lbl("NADRA balance (Rs)", f("bc_n", val(b.nadra_close, "")))}${lbl("Drawer cash (Rs)", f("bc_c", val(b.cash_close, "")))}</div>
+      <div id="cdiff" class="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 text-sm"></div>` +
+              save;
+        else
+          body = !c
+            ? needOpen("Calculated balance")
+            : head("Calculated balance") +
+              lines(
+                [
+                  ["Opening – NADRA balance", fmt(c.b.nadra_open)],
+                  ["Opening – Drawer cash", fmt(c.b.cash_open)],
+                  ["+ Income", fmt(c.t.income)],
+                  ["− Expenses", fmt(c.t.exp)],
+                  ["− Withdrawals", fmt(c.t.pocket)],
+                  ["Calculated balance", fmt(c.expected)],
+                ],
+                [5],
+              ) +
+              '<p class="text-xs text-slate-500">This is what you should have in total. At month end, compare it with your closing balance.</p>';
         const d = document.createElement("div");
         d.id = "modal";
         d.className =
@@ -427,43 +478,41 @@
         d.onclick = (e) => {
           if (e.target === d) closeModal();
         };
-        d.innerHTML = `<div class="${CARD} w-full max-w-lg max-h-[90vh] overflow-y-auto space-y-5">
-      <div class="flex items-center justify-between"><div class="font-semibold">${monthName(ym)} – Balances</div><button onclick="closeModal()" class="p-1 text-slate-400 hover:text-red-600"><i data-lucide="x" class="h-5 w-5"></i></button></div>
-      ${sugg ? '<p class="text-xs text-amber-600">Opening amounts are filled in from last month\'s closing. Check them and press Save.</p>' : ""}
-      <div><div class="text-sm font-semibold mb-2">Start of month</div><div class="grid grid-cols-2 gap-4">
-        ${lbl("NADRA balance (Rs)", f("bo_n", val(b && b.nadra_open, sugg ? pv.nadra_close : "")))}
-        ${lbl("Drawer cash (Rs)", f("bo_c", val(b && b.cash_open, sugg ? pv.cash_close : "")))}</div></div>
-      <div><div class="text-sm font-semibold mb-2">End of month</div><div class="grid grid-cols-2 gap-4">
-        ${lbl("NADRA balance (Rs)", f("bc_n", val(b && b.nadra_close, "")))}
-        ${lbl("Drawer cash (Rs)", f("bc_c", val(b && b.cash_close, "")))}</div>
-        <p class="text-xs text-slate-400 mt-1">Fill in when the month is over.</p></div>
-      <button onclick="saveBal('${ym}')" class="${BTN} bg-red-600 text-white w-full"><i data-lucide="save" class="h-4 w-4"></i>Save</button>
-      <div class="border-t border-slate-100 dark:border-slate-800 pt-3">${balanceLines(ym)}</div></div>`;
+        d.innerHTML = `<div class="${CARD} w-full max-w-md max-h-[90vh] overflow-y-auto space-y-5">${body}</div>`;
         document.body.appendChild(d);
         lucide.createIcons();
-        const fe = document.getElementById(focus);
+        if (kind === "close" && b) closeDiff(c.expected);
+        const fe = document.getElementById(kind === "open" ? "bo_n" : "bc_n");
         if (fe) fe.focus();
       }
 
-      async function saveBal(ym) {
-        const v = (id) => {
-          const x = document.getElementById(id).value;
-          return x === "" ? null : +x;
-        };
-        const cn = v("bc_n"),
-          cc = v("bc_c");
-        if ((cn === null) !== (cc === null)) {
-          alert("Enter both closing amounts (NADRA balance and drawer cash), or leave both empty.");
-          return;
-        }
+      async function saveBal(ym, kind) {
+        const b = BAL[ym] || {},
+          v = (id) => {
+            const x = document.getElementById(id).value;
+            return x === "" ? null : +x;
+          };
         const row = {
           month: ym + "-01",
-          nadra_open: v("bo_n") || 0,
-          cash_open: v("bo_c") || 0,
-          nadra_close: cn,
-          cash_close: cc,
+          nadra_open: Number(b.nadra_open) || 0,
+          cash_open: Number(b.cash_open) || 0,
+          nadra_close: bnum(b.nadra_close),
+          cash_close: bnum(b.cash_close),
           updated_at: new Date().toISOString(),
         };
+        if (kind === "open") {
+          row.nadra_open = v("bo_n") || 0;
+          row.cash_open = v("bo_c") || 0;
+        } else {
+          const cn = v("bc_n"),
+            cc = v("bc_c");
+          if ((cn === null) !== (cc === null)) {
+            alert("Enter both amounts (NADRA balance and drawer cash).");
+            return;
+          }
+          row.nadra_close = cn;
+          row.cash_close = cc;
+        }
         const r = await sb
           .from("month_balances")
           .upsert(row, { onConflict: "month" })
@@ -703,7 +752,7 @@
           .filter(([ti]) => ti !== "Summary")
           .map(
             ([ti, h2, edit]) =>
-              `<div class="border-t border-slate-100 dark:border-slate-800 pt-5"><div class="flex items-center justify-between gap-3 mb-3"><h3 class="text-sm font-semibold">${ti}</h3>${edit ? `<button onclick="openBal('${ym}')" class="text-xs text-red-600 font-medium">Edit balances</button>` : ""}</div>${h2}</div>`,
+              `<div class="border-t border-slate-100 dark:border-slate-800 pt-5"><div class="flex items-center justify-between gap-3 mb-3"><h3 class="text-sm font-semibold">${ti}</h3>${edit ? `<button onclick="openBal('${ym}','close')" class="text-xs text-red-600 font-medium">Update closing</button>` : ""}</div>${h2}</div>`,
           )
           .join("")}
       </div>`;
