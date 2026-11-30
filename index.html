@@ -11,36 +11,49 @@
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
     <script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <script>
+      tailwind.config = {
+        theme: { extend: {
+          fontFamily: { sans: ["Manrope", "ui-sans-serif", "system-ui", "sans-serif"] },
+          colors: {
+            slate: { 50: "#F4F6F9", 100: "#EAEEF3", 200: "#DCE2EA", 300: "#C3CCD8", 400: "#8C99AB", 500: "#64748A", 600: "#475569", 700: "#2B3A4F", 800: "#18263A", 900: "#0E1726", 950: "#080F1A" },
+            red: { 500: "#E0343E", 600: "#D4202B", 700: "#B01821" },
+          },
+        } },
+      };
+    </script>
+    <style>
+      body { font-feature-settings: "tnum" 1; -webkit-font-smoothing: antialiased; }
+      #tabs:empty, #userbar:empty { display: none; }
+      #modal { animation: fadein .15s ease-out; }
+      #modal > div { animation: rise .2s ease-out; }
+      @keyframes fadein { from { opacity: 0; } }
+      @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+      @media (prefers-reduced-motion: reduce) { #modal, #modal > div { animation: none; } }
+    </style>
     <script src="config.js"></script>
   </head>
-  <body
-    class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 min-h-screen pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
-  >
-    <div class="max-w-5xl mx-auto px-3 pt-4 pb-24 sm:p-6 space-y-5">
-      <header class="flex flex-wrap items-center justify-between gap-3">
+  <body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 min-h-screen font-sans">
+    <div class="lg:flex">
+      <aside class="sticky top-0 z-30 lg:h-screen lg:w-60 lg:shrink-0 flex items-center justify-between gap-3 lg:flex-col lg:items-stretch lg:justify-start px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 lg:p-5 bg-white dark:bg-slate-900 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800">
         <div class="flex items-center gap-3">
-          <div
-            class="h-11 w-11 rounded-xl bg-red-600 text-white flex items-center justify-center"
-          >
-            <i data-lucide="store"></i>
-          </div>
+          <div class="h-10 w-10 rounded-lg bg-red-600 text-white flex items-center justify-center"><i data-lucide="store"></i></div>
           <div>
-            <h1 class="text-lg font-bold leading-tight">
-              Brothers <span class="text-red-600">Communication</span>
-            </h1>
-            <p class="text-xs text-slate-500">
-              Shop income, expenses &amp; monthly report
-            </p>
+            <h1 class="font-extrabold leading-tight tracking-tight">Brothers Communication</h1>
+            <p class="text-xs text-slate-500">Income, expenses &amp; reports</p>
           </div>
         </div>
-        <nav
-          id="tabs"
-          class="fixed bottom-0 inset-x-0 z-40 flex justify-around gap-1 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 sm:static sm:justify-start sm:p-1 sm:rounded-xl sm:border sm:bg-white sm:dark:bg-slate-900"
-        ></nav>
-        <div id="userbar" class="flex items-center gap-1"></div>
-      </header>
-      <div id="notice"></div>
-      <div id="main" class="space-y-5"></div>
+        <nav id="tabs" class="fixed bottom-0 inset-x-0 z-40 flex justify-around gap-1 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 lg:static lg:flex-col lg:justify-start lg:p-0 lg:mt-6 lg:border-0 lg:bg-transparent lg:backdrop-blur-none"></nav>
+        <div id="userbar" class="flex items-center gap-1 lg:flex-wrap lg:mt-auto"></div>
+      </aside>
+      <main class="flex-1 min-w-0">
+        <div class="max-w-4xl mx-auto px-3 pt-5 pb-24 sm:px-6 lg:py-8 space-y-5">
+          <div id="notice"></div>
+          <div id="main" class="space-y-5"></div>
+        </div>
+      </main>
     </div>
     <script>
       const NAD = "NADRA / E-Sahulat";
@@ -144,11 +157,11 @@
         ],
       };
       const I =
-        "w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-red-500";
+        "w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-red-500";
       const CARD =
-        "rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm";
+        "rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4";
       const BTN =
-        "inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium whitespace-nowrap";
+        "inline-flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm font-semibold whitespace-nowrap";
       const GHOST = BTN + " border border-slate-300 dark:border-slate-700";
       const fmt = (n) =>
         "Rs " + Math.round(Number(n) || 0).toLocaleString("en-PK");
@@ -289,8 +302,8 @@
       };
 
       function dateBar(title, icon, right = "") {
-        return `<div class="${CARD} flex flex-wrap items-center gap-x-3 gap-y-3"><div class="flex items-center gap-2 font-semibold"><i data-lucide="${icon}" class="h-5 w-5 text-red-600"></i>${title}</div>
-  <div class="flex items-center gap-2 ml-auto"><input type="date" value="${S.date}" onchange="S.date=this.value;renderMain()" class="${I} !w-auto"><button onclick="S.date=localDate();renderMain()" class="${GHOST}">Today</button>${right}</div></div>`;
+        return `<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3"><h2 class="text-2xl font-extrabold tracking-tight">${title}</h2>
+  <div class="flex flex-wrap items-center gap-2">${right}<input type="date" value="${S.date}" onchange="S.date=this.value;renderMain()" class="${I} !w-auto"><button onclick="S.date=localDate();renderMain()" class="${GHOST}">Today</button></div></div>`;
       }
       function entryTable(list) {
         if (!list.length)
@@ -722,7 +735,7 @@
           day = data.filter((e) => e.date === S.date);
         document.getElementById("tabs").innerHTML = TABS.map(
           ([k, l, ic]) =>
-            `<button onclick="goTab('${k}')" class="flex-1 sm:flex-none flex flex-col sm:flex-row items-center gap-1 sm:gap-2 rounded-lg px-3 py-2 text-[11px] sm:text-sm font-medium ${T === k ? "bg-red-600 text-white" : "text-slate-600 dark:text-slate-300"}"><i data-lucide="${ic}" class="h-5 w-5 sm:h-4 sm:w-4"></i><span>${l}</span></button>`,
+            `<button onclick="goTab('${k}')" class="flex-1 lg:flex-none flex flex-col lg:flex-row items-center gap-1 lg:gap-3 rounded-lg px-3 py-2 lg:py-2.5 text-[11px] lg:text-sm font-semibold ${T === k ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900" : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"}"><i data-lucide="${ic}" class="h-5 w-5 lg:h-4 lg:w-4"></i><span>${l}</span></button>`,
         ).join("");
 
         if (T === "dash") {
@@ -863,7 +876,7 @@
       const IBTN = GHOST + " !px-2.5";
       function renderUserBar(email) {
         document.getElementById("userbar").innerHTML =
-          `<span class="hidden md:inline text-xs text-slate-500 mr-1">${esc(email)}</span>
+          `<span class="hidden lg:block w-full truncate text-xs text-slate-500 mb-1">${esc(email)}</span>
     <button title="Refresh" onclick="refresh()" class="${IBTN}"><i data-lucide="refresh-cw" class="h-4 w-4"></i></button>
     <button title="Download backup (JSON)" onclick="backup()" class="${IBTN}"><i data-lucide="download" class="h-4 w-4"></i></button>
     <button title="Import entries (JSON)" onclick="document.getElementById('imp').click()" class="${IBTN}"><i data-lucide="upload" class="h-4 w-4"></i></button>
