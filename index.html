@@ -264,7 +264,7 @@
       const kpi = (label, val, icon, color, sub = "") =>
         `<div class="${CARD}"><div class="flex items-center justify-between text-xs text-slate-500">${label}<i data-lucide="${icon}" class="h-4 w-4 ${color}"></i></div><div class="mt-1 text-xl font-bold ${color}">${fmt(val)}</div>${sub ? `<div class="text-xs text-slate-500 mt-0.5">${sub}</div>` : ""}</div>`;
       const kpiRow = (t) =>
-        `<div class="grid grid-cols-2 lg:grid-cols-4 gap-3">${kpi("Income", t.income, "trending-up", "text-emerald-600 dark:text-emerald-400", "Collected − bills paid")}${kpi("Expenses", t.exp, "receipt", "text-rose-600 dark:text-rose-400")}${kpi("Withdrawals", t.pocket, "hand-coins", "text-amber-600 dark:text-amber-400")}${kpi("Balance after withdrawals", t.net, "scale", t.net >= 0 ? "text-red-600" : "text-rose-600", "Income − expenses − withdrawals")}</div>`;
+        `<div class="grid grid-cols-2 lg:grid-cols-4 gap-3">${kpi("Income", t.income, "trending-up", "text-emerald-600 dark:text-emerald-400")}${kpi("Expenses", t.exp, "receipt", "text-rose-600 dark:text-rose-400")}${kpi("Withdrawals", t.pocket, "hand-coins", "text-amber-600 dark:text-amber-400")}${kpi("Balance after withdrawals", t.net, "scale", t.net >= 0 ? "text-red-600" : "text-rose-600")}</div>`;
       const section = (title, icon, body, cls = "") =>
         `<div class="${CARD} ${cls}"><h3 class="flex items-center gap-2 font-semibold mb-3 text-sm"><i data-lucide="${icon}" class="h-4 w-4 text-red-600"></i>${title}</h3>${body}</div>`;
       const lines = (rs, bold = []) =>
@@ -310,71 +310,123 @@
       const hasClose = (b) =>
         b && bnum(b.nadra_close) !== null && bnum(b.cash_close) !== null;
 
-      // The reconciliation: opening + what the month earned = what should be there at the end
-      function balanceLines(ym) {
+      // opening + what the month earned = what should be there at the end
+      function balCheck(ym) {
         const b = BAL[ym];
-        if (!b)
-          return '<p class="text-sm text-slate-500">Opening balances are not set for this month yet (set them on the Dashboard).</p>';
+        if (!b) return null;
         const [f, to] = monthRange(ym),
-          t = totals(inR(f, to));
-        const open = Number(b.nadra_open) + Number(b.cash_open),
-          expected = open + t.net;
+          t = totals(inR(f, to)),
+          expected = Number(b.nadra_open) + Number(b.cash_open) + t.net;
+        if (!hasClose(b)) return { b, t, expected, closed: false };
+        const actual = Number(b.nadra_close) + Number(b.cash_close);
+        return { b, t, expected, actual, diff: actual - expected, closed: true };
+      }
+      const diffText = (d) =>
+        Math.round(d) === 0
+          ? "Matches ✓"
+          : (d > 0 ? "Excess " : "Short ") + fmt(Math.abs(d));
+      const diffColor = (d) =>
+        Math.round(d) === 0
+          ? "text-emerald-600 dark:text-emerald-400"
+          : "text-rose-600 dark:text-rose-400";
+
+      function balanceLines(ym) {
+        const c = balCheck(ym);
+        if (!c)
+          return '<p class="text-sm text-slate-500">Opening balances not set for this month.</p>';
         const rows = [
-          ["Opening: NADRA / E-Sahulat balance", fmt(b.nadra_open)],
-          ["Opening: Drawer cash", fmt(b.cash_open)],
-          ["<b>Opening total</b>", "<b>" + fmt(open) + "</b>"],
-          ["+ Income (collected − bills paid)", fmt(t.income)],
-          ["− Expenses", fmt(t.exp)],
-          ["− Withdrawals", fmt(t.pocket)],
-          ["<b>Expected closing total</b>", "<b>" + fmt(expected) + "</b>"],
+          ["Opening – NADRA balance", fmt(c.b.nadra_open)],
+          ["Opening – Drawer cash", fmt(c.b.cash_open)],
+          ["+ Result of the month", fmt(c.t.net)],
+          ["Expected closing total", fmt(c.expected)],
         ];
-        if (hasClose(b)) {
-          const actual = Number(b.nadra_close) + Number(b.cash_close),
-            diff = actual - expected;
+        let bold = [3];
+        if (c.closed) {
           rows.push(
-            ["Actual closing: NADRA / E-Sahulat balance", fmt(b.nadra_close)],
-            ["Actual closing: Drawer cash", fmt(b.cash_close)],
-            ["<b>Actual closing total</b>", "<b>" + fmt(actual) + "</b>"],
+            ["Actual – NADRA balance", fmt(c.b.nadra_close)],
+            ["Actual – Drawer cash", fmt(c.b.cash_close)],
+            ["Actual closing total", fmt(c.actual)],
             [
-              "<b>Difference</b>",
-              `<b class="${Math.round(diff) === 0 ? "text-emerald-600" : "text-rose-600"}">${Math.round(diff) === 0 ? "Matches ✓" : (diff > 0 ? "Excess " : "Short ") + fmt(Math.abs(diff))}</b>`,
+              "Difference",
+              `<span class="${diffColor(c.diff)}">${diffText(c.diff)}</span>`,
             ],
           );
+          bold = [3, 6, 7];
         } else
           rows.push([
-            '<span class="text-slate-500">Actual closing balances not entered yet</span>',
+            '<span class="text-slate-500">Closing balances not entered yet</span>',
             "",
           ]);
-        return lines(rows);
+        return lines(rows, bold);
       }
 
-      function balanceCard(ym) {
+      // Dashboard: three tappable cards that open the balances window
+      function balanceCards(ym) {
         if (BALERR)
-          return `<div class="${CARD} !border-amber-400 text-sm">The monthly balances table is missing in your database. Run <b>update.sql</b> in Supabase (SQL Editor), then refresh.</div>`;
+          return `<div class="${CARD} !border-amber-400 text-sm">The balances table is missing. Run <b>update.sql</b> in Supabase, then refresh.</div>`;
+        const c = balCheck(ym),
+          b = BAL[ym];
+        const card = (label, icon, val, sub, color = "") =>
+          `<button onclick="openBal('${ym}')" class="${CARD} text-left w-full hover:border-red-400 transition"><div class="flex items-center justify-between text-xs text-slate-500">${label}<i data-lucide="${icon}" class="h-4 w-4 text-red-600"></i></div><div class="mt-1 text-xl font-bold ${color}">${val}</div><div class="text-xs text-slate-500 mt-0.5">${sub}</div></button>`;
+        const check = !c
+          ? card("Month check", "scale", "–", "Set opening balances")
+          : !c.closed
+            ? card("Month check", "scale", fmt(c.expected), "Expected at month end")
+            : card(
+                "Month check",
+                "scale",
+                diffText(c.diff),
+                "Expected " + fmt(c.expected) + " · Actual " + fmt(c.actual),
+                diffColor(c.diff),
+              );
+        return `<div><div class="flex items-center justify-between mb-2"><div class="text-xs font-semibold text-slate-500">${monthName(ym).toUpperCase()} BALANCES</div><div class="text-xs text-slate-400">Tap a card to edit</div></div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        ${card("Opening – NADRA balance", "landmark", b ? fmt(b.nadra_open) : "Not set", "Start of month")}
+        ${card("Opening – Drawer cash", "banknote", b ? fmt(b.cash_open) : "Not set", "Start of month")}
+        ${check}</div></div>`;
+      }
+
+      /* ---------- Balances window (modal) ---------- */
+      function closeModal() {
+        const d = document.getElementById("modal");
+        if (d) d.remove();
+      }
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeModal();
+      });
+      function openBal(ym) {
+        if (BALERR) {
+          alert("The balances table is missing. Run update.sql in Supabase first.");
+          return;
+        }
+        closeModal();
         const b = BAL[ym],
           pv = BAL[prevMonth(ym)],
           sugg = !b && hasClose(pv);
         const val = (x, fb) => (x !== undefined && x !== null ? x : fb);
-        const oN = val(b && b.nadra_open, sugg ? pv.nadra_close : ""),
-          oC = val(b && b.cash_open, sugg ? pv.cash_close : ""),
-          cN = val(b && b.nadra_close, ""),
-          cC = val(b && b.cash_close, "");
         const f = (id, v) =>
           `<input id="${id}" type="number" min="0" step="any" value="${v}" placeholder="0" class="${I} mt-1">`;
-        return section(
-          "Month balances – " + monthName(ym),
-          "landmark",
-          `${!b ? `<p class="text-xs text-amber-600 mb-3">${sugg ? "Opening balances are filled in from last month's closing. Check them and press Save." : "Enter the opening balances for this month and press Save."}</p>` : ""}
-      <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
-        ${lbl("Opening – NADRA balance (Rs)", f("bo_n", oN))}
-        ${lbl("Opening – Drawer cash (Rs)", f("bo_c", oC))}
-        ${lbl("Closing – NADRA balance (Rs)", f("bc_n", cN))}
-        ${lbl("Closing – Drawer cash (Rs)", f("bc_c", cC))}
-      </div>
-      <div class="flex justify-end mt-3"><button onclick="saveBal('${ym}')" class="${BTN} bg-red-600 text-white"><i data-lucide="save" class="h-4 w-4"></i>Save balances</button></div>
-      <div class="mt-3">${balanceLines(ym)}</div>
-      <p class="text-xs text-slate-500 mt-2">Leave the closing boxes empty until the month ends. Money moved between the drawer and the NADRA balance does not matter – only the total is compared.</p>`,
-        );
+        const d = document.createElement("div");
+        d.id = "modal";
+        d.className =
+          "fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-3";
+        d.onclick = (e) => {
+          if (e.target === d) closeModal();
+        };
+        d.innerHTML = `<div class="${CARD} w-full max-w-lg max-h-[90vh] overflow-y-auto space-y-4">
+      <div class="flex items-center justify-between"><div class="font-semibold">${monthName(ym)} – Balances</div><button onclick="closeModal()" class="p-1 text-slate-400 hover:text-red-600"><i data-lucide="x" class="h-5 w-5"></i></button></div>
+      ${sugg ? '<p class="text-xs text-amber-600">Opening amounts are filled in from last month\'s closing. Check them and press Save.</p>' : ""}
+      <div><div class="text-xs font-semibold text-slate-500 mb-1">START OF MONTH</div><div class="grid grid-cols-2 gap-3">
+        ${lbl("NADRA balance (Rs)", f("bo_n", val(b && b.nadra_open, sugg ? pv.nadra_close : "")))}
+        ${lbl("Drawer cash (Rs)", f("bo_c", val(b && b.cash_open, sugg ? pv.cash_close : "")))}</div></div>
+      <div><div class="text-xs font-semibold text-slate-500 mb-1">END OF MONTH</div><div class="grid grid-cols-2 gap-3">
+        ${lbl("NADRA balance (Rs)", f("bc_n", val(b && b.nadra_close, "")))}
+        ${lbl("Drawer cash (Rs)", f("bc_c", val(b && b.cash_close, "")))}</div>
+        <p class="text-xs text-slate-400 mt-1">Fill in when the month is over.</p></div>
+      <button onclick="saveBal('${ym}')" class="${BTN} bg-red-600 text-white w-full"><i data-lucide="save" class="h-4 w-4"></i>Save</button>
+      <div class="border-t border-slate-100 dark:border-slate-800 pt-3">${balanceLines(ym)}</div></div>`;
+        document.body.appendChild(d);
+        lucide.createIcons();
       }
 
       async function saveBal(ym) {
@@ -385,7 +437,7 @@
         const cn = v("bc_n"),
           cc = v("bc_c");
         if ((cn === null) !== (cc === null)) {
-          alert("Please enter both closing amounts (NADRA balance and drawer cash), or leave both empty.");
+          alert("Enter both closing amounts (NADRA balance and drawer cash), or leave both empty.");
           return;
         }
         const row = {
@@ -405,6 +457,7 @@
           return;
         }
         BAL[ym] = r.data[0];
+        closeModal();
         renderMain();
       }
       async function loadBal() {
@@ -500,76 +553,64 @@
       }
 
       /* ---------- The one report ---------- */
-      // Returns the report as a list of [title, html] sections. p = print styling
+      // Returns sections as [title, html]; p = print styling
       function reportSections(list, f, to, p) {
         const t = totals(list),
           incs = list.filter((e) => e.type === "income"),
           ex = list.filter((e) => e.type === "expense"),
           pk = list.filter((e) => e.type === "pocket"),
           ym = wholeMonth(f, to);
+        const secs = [];
 
-        const summary = lines(
-          [
-            ["Income (collected − bills paid)", fmt(t.income)],
-            ["− Expenses", fmt(t.exp)],
-            ["= Net profit", fmt(t.profit)],
-            ["− Withdrawals", fmt(t.pocket)],
-            ["= Balance after withdrawals", fmt(t.net)],
-          ],
-          [2, 4],
-        );
+        secs.push([
+          "Summary",
+          lines(
+            [
+              ["Income", fmt(t.income)],
+              ["Expenses", "− " + fmt(t.exp)],
+              ["Withdrawals", "− " + fmt(t.pocket)],
+              ["Balance after withdrawals", fmt(t.net)],
+            ],
+            [3],
+          ),
+        ]);
+        if (ym) secs.push(["Balances", balanceLines(ym), true]);
 
-        const incRows = [];
-        agg(incs, (e) => e.cat).forEach(([c, o]) => {
-          incRows.push([
-            "<b>" + esc(c) + "</b>",
-            o.n,
-            fmt(o.c),
-            fmt(o.b),
-            "<b>" + fmt(o.c - o.b) + "</b>",
+        if (incs.length) {
+          const rows = [];
+          agg(incs, (e) => e.cat).forEach(([c, o]) => {
+            rows.push(["<b>" + esc(c) + "</b>", o.n, "<b>" + fmt(o.c - o.b) + "</b>"]);
+            agg(incs.filter((e) => e.cat === c), (e) => e.svc || c).forEach(
+              ([s, x]) =>
+                rows.push([
+                  '<span class="pl-3 text-slate-500">' + esc(s) + "</span>",
+                  '<span class="text-slate-500">' + x.n + "</span>",
+                  '<span class="text-slate-500">' + fmt(x.c - x.b) + "</span>",
+                ]),
+            );
+          });
+          secs.push([
+            "Income",
+            tbl(["Category / service", "Entries", "Income"], withTotal(rows, [incs.length, fmt(t.income)]), 1, p),
           ]);
-          agg(incs.filter((e) => e.cat === c), (e) => e.svc || c).forEach(
-            ([s, x]) =>
-              incRows.push([
-                '<span class="pl-3 text-slate-500">' + esc(s) + "</span>",
-                x.n,
-                fmt(x.c),
-                fmt(x.b),
-                fmt(x.c - x.b),
-              ]),
-          );
-        });
-        const incTbl = tbl(
-          ["Category / service", "Entries", "Collected", "Bills paid", "Income"],
-          withTotal(incRows, [incs.length, fmt(t.gross), fmt(t.gross - t.income), fmt(t.income)]),
-          1,
-          p,
-        );
-        const simple = (arr, key, col) => {
-          const g = agg(arr, key);
-          return tbl(
-            [col, "Entries", "Amount"],
+        }
+        const simple = (arr, key, col) =>
+          tbl(
+            [col, "Amount"],
             withTotal(
-              g.map(([k, o]) => [esc(k), o.n, fmt(o.c)]),
-              [arr.length, fmt(sum(arr, (e) => e.amt))],
+              agg(arr, key).map(([k, o]) => [esc(k), fmt(o.c)]),
+              [fmt(sum(arr, (e) => e.amt))],
             ),
             1,
             p,
           );
-        };
-        const secs = [
-          ["Profit & loss", summary],
-          ["Income", incTbl],
-          ["Expenses", simple(ex, (e) => e.cat, "Type")],
-          ["Withdrawals", simple(pk, (e) => e.cat, "Taken by")],
-        ];
-        if (ym) secs.push(["NADRA balance & drawer cash", balanceLines(ym)]);
+        if (ex.length) secs.push(["Expenses", simple(ex, (e) => e.cat, "Type")]);
+        if (pk.length) secs.push(["Withdrawals", simple(pk, (e) => e.cat, "Taken by")]);
         return { t, ym, secs };
       }
 
       function printReport(f, to) {
-        const list = inR(f, to),
-          { t, secs } = reportSections(list, f, to, true);
+        const { ym, secs } = reportSections(inR(f, to), f, to, true);
         const w = window.open("", "_blank");
         if (!w) {
           alert("Please allow pop-ups to open the report.");
@@ -577,16 +618,13 @@
         }
         const h2 = (x) =>
           `<h2 class="text-xs font-bold uppercase tracking-wide border-l-4 border-red-600 pl-2 mb-2">${x}</h2>`;
-        const box = (l, v, c = "") =>
-          `<div class="border border-zinc-300 rounded p-2 ${c}"><div class="text-[10px] uppercase opacity-70">${l}</div><div class="text-sm font-bold">${fmt(v)}</div></div>`;
         w.document.open();
         w.document
           .write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Report ${plabel(f, to)}</title><meta name="color-scheme" content="light"><script src="https://cdn.tailwindcss.com/3.4.17"><\/script><style>@page{size:A4;margin:12mm}</style></head>
   <body class="bg-white text-black text-[12px] [print-color-adjust:exact] [-webkit-print-color-adjust:exact]"><div class="mx-auto w-[186mm] py-3">
   <button onclick="print()" class="print:hidden mb-3 rounded bg-red-600 px-4 py-2 text-white font-semibold">Print / Save as PDF</button>
-  <div class="flex justify-between items-end border-b-4 border-red-600 pb-2 mb-4"><div><div class="text-xl font-black">BROTHERS <span class="text-red-600">COMMUNICATION</span></div><div class="text-[11px] text-zinc-600">Business Report</div></div><div class="text-right text-[11px]"><div><b>Period:</b> ${plabel(f, to)}</div><div><b>Generated:</b> ${new Date().toLocaleString()}</div></div></div>
-  <div class="grid grid-cols-4 gap-2 mb-5">${box("Income", t.income)}${box("Expenses", t.exp)}${box("Withdrawals", t.pocket)}${box("Balance after withdrawals", t.net, "bg-black text-white")}</div>
-  ${secs.map(([ti, h]) => `<div class="mb-4 break-inside-avoid">${h2(ti)}${h}</div>`).join("")}
+  <div class="flex justify-between items-end border-b-4 border-red-600 pb-2 mb-5"><div><div class="text-xl font-black">BROTHERS <span class="text-red-600">COMMUNICATION</span></div><div class="text-[11px] text-zinc-600">Business Report</div></div><div class="text-right text-[11px]"><div><b>Period:</b> ${plabel(f, to)}</div><div><b>Generated:</b> ${new Date().toLocaleDateString()}</div></div></div>
+  ${secs.map(([ti, h]) => `<div class="mb-5 break-inside-avoid">${h2(ti)}${h}</div>`).join("")}
   <div class="flex justify-between mt-12 text-[11px]"><div class="border-t border-black w-48 pt-1">Prepared by</div><div class="border-t border-black w-48 pt-1 text-right">Owner signature</div></div>
   </div></body></html>`);
         w.document.close();
@@ -623,40 +661,30 @@
         ).join("");
 
         if (T === "dash") {
-          const ym = S.date.slice(0, 7),
-            [mf, mt] = monthRange(ym),
-            td = totals(day),
-            tm = totals(inR(mf, mt));
           m.innerHTML =
             dateBar("Dashboard", "layout-dashboard") +
-            `<div><div class="text-xs font-semibold text-slate-500 mb-2">TODAY – ${S.date}</div>${kpiRow(td)}</div>` +
-            `<div><div class="text-xs font-semibold text-slate-500 mb-2">THIS MONTH – ${monthName(ym).toUpperCase()}</div>${kpiRow(tm)}</div>` +
-            balanceCard(ym) +
-            `<div class="${CARD}"><div class="text-xs text-slate-500 mb-2">Quick add</div><div class="flex flex-wrap gap-2">${TABS.slice(1, 4)
-              .map(
-                ([k, l, ic]) =>
-                  `<button onclick="goTab('${k}')" class="${GHOST}"><i data-lucide="${ic}" class="h-4 w-4"></i>${l}</button>`,
-              )
-              .join("")}</div></div>` +
-            section("Entries on " + S.date, "list", entryTable(day));
+            `<div><div class="text-xs font-semibold text-slate-500 mb-2">DAILY SUMMARY</div>${kpiRow(totals(day))}</div>` +
+            balanceCards(S.date.slice(0, 7));
         } else if (T === "reports") {
           const [f, to] = range(),
             list = inR(f, to),
-            { t, ym, secs } = reportSections(list, f, to, false);
+            { ym, secs } = reportSections(list, f, to, false);
           const dt = (l, id, v) =>
             `<label class="text-xs font-medium text-slate-500">${l}<input type="date" value="${v}" onchange="S.${id}=this.value;renderMain()" class="${I} mt-1"></label>`;
-          m.innerHTML = `<div class="${CARD}"><div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
-      <label class="text-xs font-medium text-slate-500">Period<select onchange="S.preset=this.value;renderMain()" class="${I} mt-1 text-slate-900 dark:text-slate-100">${PERIODS.map(([k, n]) => `<option value="${k}" ${S.preset === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+          m.innerHTML = `<div class="${CARD} flex flex-wrap items-end gap-3">
+      <label class="text-xs font-medium text-slate-500">Period<select onchange="S.preset=this.value;renderMain()" class="${I} mt-1 !w-auto text-slate-900 dark:text-slate-100">${PERIODS.map(([k, n]) => `<option value="${k}" ${S.preset === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
       ${S.preset === "pick" ? `<label class="text-xs font-medium text-slate-500">Month<input type="month" value="${S.month}" onchange="S.month=this.value;renderMain()" class="${I} mt-1"></label>` : ""}
       ${S.preset === "custom" ? dt("From", "from", S.from) + dt("To", "to", S.to) : ""}
-      <div class="flex gap-2 sm:col-span-2 lg:col-span-1 lg:ml-auto"><button onclick="csv(inR('${f}','${to}'))" class="${GHOST}"><i data-lucide="download" class="h-4 w-4"></i>CSV</button><button onclick="printReport('${f}','${to}')" class="${BTN} bg-red-600 text-white"><i data-lucide="printer" class="h-4 w-4"></i>Print A4</button></div></div></div>
-      <div class="${CARD} flex flex-wrap items-center justify-between gap-2 !border-l-4 !border-l-red-600"><div><div class="text-xs text-slate-500">Business report</div><div class="text-lg font-bold">${plabel(f, to)}</div></div><div class="text-xs text-slate-500">${list.length} entries in this period</div></div>
-      ${kpiRow(t)}
-      ${ym ? balanceCard(ym) : ""}
-      <div class="grid lg:grid-cols-2 gap-4">${secs
-        .filter(([ti]) => !ym || ti !== "NADRA balance & drawer cash")
-        .map(([ti, h], i) => section(ti, "table-2", h, ti === "Income" ? "lg:col-span-2" : ""))
-        .join("")}</div>`;
+      <div class="flex gap-2 ml-auto"><button onclick="csv(inR('${f}','${to}'))" class="${GHOST}"><i data-lucide="download" class="h-4 w-4"></i>CSV</button><button onclick="printReport('${f}','${to}')" class="${BTN} bg-red-600 text-white"><i data-lucide="printer" class="h-4 w-4"></i>Print</button></div></div>
+      <div class="${CARD} max-w-3xl mx-auto space-y-7 !p-5 sm:!p-7">
+        <div class="border-b border-slate-100 dark:border-slate-800 pb-3"><div class="text-xl font-bold">${plabel(f, to)}</div><div class="text-xs text-slate-500">${list.length} entries</div></div>
+        ${secs
+          .map(
+            ([ti, h, edit]) =>
+              `<div><div class="flex items-center justify-between mb-2"><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500">${ti}</h3>${edit ? `<button onclick="openBal('${ym}')" class="text-xs text-red-600 font-medium">Edit balances</button>` : ""}</div>${h}</div>`,
+          )
+          .join("")}
+      </div>`;
         } else {
           const own = day.filter((e) => e.type === T),
             x = totals(own),
