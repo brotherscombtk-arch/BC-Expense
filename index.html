@@ -39,7 +39,7 @@
     <div class="lg:flex">
       <aside class="sticky top-0 z-30 lg:h-screen lg:w-60 lg:shrink-0 flex items-center justify-between gap-3 lg:flex-col lg:items-stretch lg:justify-start px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 lg:p-5 bg-white dark:bg-slate-900 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800">
         <div class="flex items-center gap-3">
-          <div class="h-10 w-10 rounded-lg bg-red-600 text-white flex items-center justify-center"><i data-lucide="store"></i></div>
+          <img src="logo.png" alt="Brothers Communication logo" class="h-10 w-10 rounded-lg object-contain shrink-0" onerror="logoFallback(this)">
           <div>
             <h1 class="font-extrabold leading-tight tracking-tight">Brothers Communication</h1>
             <p class="text-xs text-slate-500">Income, expenses &amp; reports</p>
@@ -56,6 +56,20 @@
       </main>
     </div>
     <script>
+      /* ---------- shop details (used on invoices) ---------- */
+      const SHOP = {
+        name: "Brothers Communication",
+        phone: "0347-4047755",
+        address: "Iqbal Market, Opposite Bahadar Khan Rozi Khan Memorial Hospital, Main Bazaar, Batkhela",
+        logo: "logo.png", // put your logo file next to index.html with this name
+      };
+      function logoFallback(img) {
+        const d = document.createElement("div");
+        d.className = "h-10 w-10 shrink-0 rounded-lg bg-red-600 text-white flex items-center justify-center";
+        d.innerHTML = '<i data-lucide="store"></i>';
+        img.replaceWith(d);
+        lucide.createIcons();
+      }
       const NAD = "NADRA / E-Sahulat";
       const CATS = {
         "Printing & Photocopy": [
@@ -323,6 +337,7 @@
             return `<li class="flex items-center gap-3 py-3"><span class="h-9 w-9 shrink-0 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center ${c}"><i data-lucide="${ic}" class="h-4 w-4"></i></span>
   <div class="min-w-0 flex-1"><div class="text-sm font-medium truncate">${esc(e.cat)}</div>${sub ? `<div class="text-xs text-slate-500 truncate mt-0.5">${sub}</div>` : ""}</div>
   <div class="text-right"><div class="text-sm font-semibold ${eff >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}">${fmt(eff)}</div>${billed ? `<div class="text-xs text-slate-500 mt-0.5">of ${fmt(e.amt)}</div>` : ""}</div>
+  ${e.type === "income" ? `<button onclick="openInvoice('${e.id}')" aria-label="Create invoice" title="Create invoice" class="p-2 text-slate-400 hover:text-red-600"><i data-lucide="file-text" class="h-4 w-4"></i></button>` : ""}
   <button onclick="del('${e.id}')" aria-label="Delete entry" class="p-2 -mr-2 text-slate-400 hover:text-red-600"><i data-lucide="trash-2" class="h-4 w-4"></i></button></li>`;
           })
           .join("")}</ul>`;
@@ -726,6 +741,72 @@
         a.href = URL.createObjectURL(b);
         a.download = "shop-report.csv";
         a.click();
+      }
+
+      /* ---------- Invoices ---------- */
+      const invNo = (e) =>
+        "INV-" + e.date.replace(/-/g, "") + "-" + String(e.id).replace(/-/g, "").slice(0, 5).toUpperCase();
+      const longDate = (d) =>
+        new Date(d + "T00:00:00").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+
+      function openInvoice(id) {
+        const e = data.find((x) => String(x.id) === String(id));
+        if (!e) return;
+        closeModal();
+        const d = document.createElement("div");
+        d.id = "modal";
+        d.className = "fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-3";
+        d.onclick = (ev) => { if (ev.target === d) closeModal(); };
+        d.innerHTML = `<div class="${CARD} w-full max-w-md max-h-[90vh] overflow-y-auto space-y-5">
+          <div class="flex items-start justify-between"><div><div class="font-semibold">Create invoice</div><div class="text-xs text-slate-500">${esc(e.svc || e.cat)} · ${fmt(e.amt)} · ${invNo(e)}</div></div><button onclick="closeModal()" aria-label="Close" class="p-1 text-slate-400 hover:text-red-600"><i data-lucide="x" class="h-5 w-5"></i></button></div>
+          ${lbl("Customer name", `<input id="inv_n" class="${I}" placeholder="e.g. Ahmad Khan" autocomplete="off">`)}
+          ${lbl("Customer phone (optional)", `<input id="inv_p" type="tel" class="${I}" placeholder="03xx-xxxxxxx" autocomplete="off">`)}
+          ${lbl("Remarks (optional, shown on invoice)", `<input id="inv_t" class="${I}" value="${esc(e.note)}">`)}
+          <button onclick="printInvoice('${e.id}')" class="${BTN} bg-red-600 text-white w-full"><i data-lucide="printer" class="h-4 w-4"></i>Open invoice</button></div>`;
+        document.body.appendChild(d);
+        lucide.createIcons();
+        document.getElementById("inv_n").focus();
+      }
+
+      function printInvoice(id) {
+        const e = data.find((x) => String(x.id) === String(id));
+        if (!e) return;
+        const v = (k) => document.getElementById(k).value.trim();
+        const cust = v("inv_n"), phone = v("inv_p"), remark = v("inv_t");
+        const w = window.open("", "_blank");
+        if (!w) { alert("Please allow pop-ups to open the invoice."); return; }
+        closeModal();
+        const logo = new URL(SHOP.logo, location.href).href;
+        const svc = e.svc || e.cat;
+        const rows = [];
+        if (e.bill > 0) {
+          rows.push([esc(svc) + '<div class="text-[11px] text-zinc-500">Bill paid on your behalf</div>', e.bill]);
+          if (e.amt - e.bill > 0) rows.push(["Service charge", e.amt - e.bill]);
+        } else {
+          rows.push([esc(svc) + (e.svc && e.cat ? '<div class="text-[11px] text-zinc-500">' + esc(e.cat) + "</div>" : ""), e.amt]);
+        }
+        const body = rows.map((r, i) => `<tr><td class="px-3 py-2.5 border-b border-zinc-200 text-zinc-500">${i + 1}</td><td class="px-3 py-2.5 border-b border-zinc-200">${r[0]}</td><td class="px-3 py-2.5 border-b border-zinc-200 text-right">1</td><td class="px-3 py-2.5 border-b border-zinc-200 text-right">${fmt(r[1])}</td></tr>`).join("");
+        w.document.open();
+        w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${invNo(e)}</title><meta name="color-scheme" content="light"><script src="https://cdn.tailwindcss.com/3.4.17"><\/script><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet"><style>@page{size:A4;margin:12mm} body{font-family:Manrope,system-ui,sans-serif}</style></head>
+<body class="bg-white text-black text-[13px] [print-color-adjust:exact] [-webkit-print-color-adjust:exact]"><div class="mx-auto w-[186mm] py-3">
+<button onclick="print()" class="print:hidden mb-4 rounded bg-red-600 px-4 py-2 text-white font-semibold">Print / Save as PDF</button>
+<div class="flex justify-between items-start gap-6 border-b-4 border-red-600 pb-4 mb-6">
+  <div class="flex items-center gap-4"><img src="${logo}" alt="" class="h-20 w-20 object-contain" onerror="this.style.display='none'">
+    <div><div class="text-2xl font-black leading-tight">BROTHERS <span class="text-red-600">COMMUNICATION</span></div>
+    <div class="text-[11px] text-zinc-600 mt-1 max-w-[95mm]">${esc(SHOP.address)}</div>
+    <div class="text-[11px] text-zinc-600">Phone: ${esc(SHOP.phone)}</div></div></div>
+  <div class="text-right"><div class="text-3xl font-black tracking-wide text-red-600">INVOICE</div>
+    <div class="text-[12px] mt-2"><b>No:</b> ${invNo(e)}</div><div class="text-[12px]"><b>Date:</b> ${longDate(e.date)}</div></div>
+</div>
+<div class="mb-6"><div class="text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-1">Billed to</div>
+  <div class="text-base font-bold">${esc(cust) || "Walk-in customer"}</div>${phone ? `<div class="text-[12px] text-zinc-600">${esc(phone)}</div>` : ""}</div>
+<table class="w-full text-[13px] mb-4"><thead class="bg-black text-white"><tr><th class="px-3 py-2 text-left w-10">#</th><th class="px-3 py-2 text-left">Description</th><th class="px-3 py-2 text-right w-16">Qty</th><th class="px-3 py-2 text-right w-32">Amount</th></tr></thead><tbody>${body}</tbody></table>
+<div class="flex justify-end mb-6"><div class="w-64"><div class="flex justify-between border-t-2 border-black pt-2 text-lg font-extrabold"><span>Total</span><span>${fmt(e.amt)}</span></div>
+  <div class="mt-3 inline-block rounded border-2 border-emerald-600 px-3 py-1 text-emerald-700 font-extrabold tracking-widest">PAID</div></div></div>
+${remark ? `<div class="mb-6 text-[12px]"><b>Remarks:</b> ${esc(remark)}</div>` : ""}
+<div class="border-t border-zinc-300 pt-4 text-center text-[11px] text-zinc-500"><div class="font-semibold text-zinc-700 text-[12px]">Thank you for your business!</div><div>This is a computer-generated invoice and does not require a signature.</div></div>
+</div></body></html>`);
+        w.document.close();
       }
 
       /* ---------- Pages ---------- */
