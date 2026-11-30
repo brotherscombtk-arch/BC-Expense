@@ -16,7 +16,7 @@
   <body
     class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 min-h-screen pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
   >
-    <div class="max-w-5xl mx-auto px-4 pt-5 pb-28 sm:p-8 space-y-6">
+    <div class="max-w-5xl mx-auto px-3 pt-4 pb-24 sm:p-6 space-y-5">
       <header class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-3">
           <div
@@ -40,7 +40,7 @@
         <div id="userbar" class="flex items-center gap-1"></div>
       </header>
       <div id="notice"></div>
-      <div id="main" class="space-y-6"></div>
+      <div id="main" class="space-y-5"></div>
     </div>
     <script>
       const NAD = "NADRA / E-Sahulat";
@@ -144,11 +144,11 @@
         ],
       };
       const I =
-        "w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-red-500";
+        "w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-red-500";
       const CARD =
-        "rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm";
+        "rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm";
       const BTN =
-        "inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium whitespace-nowrap";
+        "inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium whitespace-nowrap";
       const GHOST = BTN + " border border-slate-300 dark:border-slate-700";
       const fmt = (n) =>
         "Rs " + Math.round(Number(n) || 0).toLocaleString("en-PK");
@@ -169,7 +169,7 @@
         tab: "dash",
         date: localDate(),
         cat: INC_CATS[0],
-        preset: "month",
+        preset: "pick",
         month: localDate().slice(0, 7),
         from: "",
         to: "",
@@ -262,7 +262,7 @@
 
       /* ---------- UI helpers ---------- */
       const kpi = (label, val, icon, color, sub = "") =>
-        `<div class="${CARD}"><div class="flex items-center justify-between text-xs text-slate-500">${label}<i data-lucide="${icon}" class="h-4 w-4 ${color}"></i></div><div class="mt-2 text-2xl font-bold ${color}">${fmt(val)}</div>${sub ? `<div class="text-xs text-slate-500 mt-0.5">${sub}</div>` : ""}</div>`;
+        `<div class="${CARD}"><div class="flex items-center justify-between text-xs text-slate-500">${label}<i data-lucide="${icon}" class="h-4 w-4 ${color}"></i></div><div class="mt-1 text-xl font-bold ${color}">${fmt(val)}</div>${sub ? `<div class="text-xs text-slate-500 mt-0.5">${sub}</div>` : ""}</div>`;
       const kpiRow = (t) =>
         `<div class="grid grid-cols-2 lg:grid-cols-4 gap-4">${kpi("Income", t.income, "trending-up", "text-emerald-600 dark:text-emerald-400")}${kpi("Expenses", t.exp, "receipt", "text-rose-600 dark:text-rose-400")}${kpi("Withdrawals", t.pocket, "hand-coins", "text-amber-600 dark:text-amber-400")}${kpi("Balance after withdrawals", t.net, "scale", t.net >= 0 ? "text-red-600" : "text-rose-600")}</div>`;
       const section = (title, icon, body, cls = "") =>
@@ -277,6 +277,11 @@
         rows.length
           ? rows.concat([["<b>Total</b>", ...cols.map((c) => "<b>" + c + "</b>")]])
           : rows;
+      const stepMonth = (n) => {
+        const [y, mo] = (S.month || localDate().slice(0, 7)).split("-").map(Number);
+        S.month = localDate(new Date(y, mo - 1 + n, 1)).slice(0, 7);
+        renderMain();
+      };
       const goTab = (t) => {
         S.tab = t;
         renderMain();
@@ -284,7 +289,7 @@
       };
 
       function dateBar(title, icon, right = "") {
-        return `<div class="${CARD} flex flex-wrap items-center gap-3"><div class="flex items-center gap-2 font-semibold"><i data-lucide="${icon}" class="h-5 w-5 text-red-600"></i>${title}</div>
+        return `<div class="${CARD} flex flex-wrap items-center gap-x-3 gap-y-3"><div class="flex items-center gap-2 font-semibold"><i data-lucide="${icon}" class="h-5 w-5 text-red-600"></i>${title}</div>
   <div class="flex items-center gap-2 ml-auto"><input type="date" value="${S.date}" onchange="S.date=this.value;renderMain()" class="${I} !w-auto"><button onclick="S.date=localDate();renderMain()" class="${GHOST}">Today</button>${right}</div></div>`;
       }
       function entryTable(list) {
@@ -302,7 +307,7 @@
                 billed ? "bill " + fmt(e.bill) + " from " + (fromNadra(e) ? "NADRA balance" : "cash") : "",
                 e.note,
               ].filter(Boolean).map(esc).join(", ");
-            return `<li class="flex items-center gap-4 py-4"><span class="h-10 w-10 shrink-0 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center ${c}"><i data-lucide="${ic}" class="h-4 w-4"></i></span>
+            return `<li class="flex items-center gap-3 py-3"><span class="h-9 w-9 shrink-0 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center ${c}"><i data-lucide="${ic}" class="h-4 w-4"></i></span>
   <div class="min-w-0 flex-1"><div class="text-sm font-medium truncate">${esc(e.cat)}</div>${sub ? `<div class="text-xs text-slate-500 truncate mt-0.5">${sub}</div>` : ""}</div>
   <div class="text-right"><div class="text-sm font-semibold ${eff >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}">${fmt(eff)}</div>${billed ? `<div class="text-xs text-slate-500 mt-0.5">of ${fmt(e.amt)}</div>` : ""}</div>
   <button onclick="del('${e.id}')" aria-label="Delete entry" class="p-2 -mr-2 text-slate-400 hover:text-red-600"><i data-lucide="trash-2" class="h-4 w-4"></i></button></li>`;
@@ -372,7 +377,7 @@
         const c = balCheck(ym),
           b = BAL[ym];
         const card = (label, icon, val, sub, color = "") =>
-          `<button onclick="openBal('${ym}')" class="${CARD} text-left w-full hover:border-red-400 transition"><div class="flex items-center justify-between text-xs text-slate-500">${label}<i data-lucide="${icon}" class="h-4 w-4 text-red-600"></i></div><div class="mt-2 text-xl font-bold ${color}">${val}</div><div class="text-xs text-slate-500 mt-0.5">${sub}</div></button>`;
+          `<button onclick="openBal('${ym}')" class="${CARD} text-left w-full hover:border-red-400 transition"><div class="flex items-center justify-between text-xs text-slate-500">${label}<i data-lucide="${icon}" class="h-4 w-4 text-red-600"></i></div><div class="mt-1 text-xl font-bold ${color}">${val}</div><div class="text-xs text-slate-500 mt-0.5">${sub}</div></button>`;
         const check = !c
           ? card("Month check", "scale", "–", "Set opening balances")
           : !c.closed
@@ -673,20 +678,26 @@
         } else if (T === "reports") {
           const [f, to] = range(),
             list = inR(f, to),
-            { ym, secs } = reportSections(list, f, to, false);
+            { t, ym, secs } = reportSections(list, f, to, false),
+            custom = S.preset === "custom";
+          const tab = ([k, n]) =>
+            `<button onclick="S.preset='${k}';renderMain()" class="rounded-md px-3 py-1.5 text-sm font-medium ${S.preset === k ? "bg-white dark:bg-slate-700 text-red-600 shadow-sm" : "text-slate-600 dark:text-slate-400"}">${n}</button>`;
           const dt = (l, id, v) =>
-            `<label class="text-xs font-medium text-slate-500">${l}<input type="date" value="${v}" onchange="S.${id}=this.value;renderMain()" class="${I} mt-1"></label>`;
-          m.innerHTML = `<div class="${CARD} flex flex-wrap items-end gap-3">
-      <label class="text-xs font-medium text-slate-500">Period<select onchange="S.preset=this.value;renderMain()" class="${I} mt-1 !w-auto text-slate-900 dark:text-slate-100">${PERIODS.map(([k, n]) => `<option value="${k}" ${S.preset === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
-      ${S.preset === "pick" ? `<label class="text-xs font-medium text-slate-500">Month<input type="month" value="${S.month}" onchange="S.month=this.value;renderMain()" class="${I} mt-1"></label>` : ""}
-      ${S.preset === "custom" ? dt("From", "from", S.from) + dt("To", "to", S.to) : ""}
-      <div class="flex gap-2 ml-auto"><button onclick="csv(inR('${f}','${to}'))" class="${GHOST}"><i data-lucide="download" class="h-4 w-4"></i>CSV</button><button onclick="printReport('${f}','${to}')" class="${BTN} bg-red-600 text-white"><i data-lucide="printer" class="h-4 w-4"></i>Print</button></div></div>
-      <div class="${CARD} max-w-3xl mx-auto space-y-8 !p-5 sm:!p-8">
-        <div class="border-b border-slate-100 dark:border-slate-800 pb-3"><div class="text-xl font-bold">${plabel(f, to)}</div><div class="text-xs text-slate-500">${list.length} entries</div></div>
+            `<label class="flex items-center gap-2 text-sm text-slate-500">${l}<input type="date" value="${v}" onchange="S.${id}=this.value;renderMain()" class="${I} !w-auto"></label>`;
+          const stat = (l, v, c = "") =>
+            `<div class="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3"><div class="text-xs text-slate-500">${l}</div><div class="mt-1 text-lg font-bold ${c}">${fmt(v)}</div></div>`;
+          m.innerHTML = `<div class="${CARD} flex flex-wrap items-center gap-x-4 gap-y-3">
+        <div class="inline-flex gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-1">${[["pick", "Month"], ["custom", "Custom dates"]].map(tab).join("")}</div>
+        ${custom ? `<div class="flex flex-wrap items-center gap-3">${dt("From", "from", S.from)}${dt("To", "to", S.to)}</div>` : `<div class="flex items-center gap-2"><button onclick="stepMonth(-1)" aria-label="Previous month" class="${GHOST} !px-2.5"><i data-lucide="chevron-left" class="h-4 w-4"></i></button><input type="month" value="${S.month}" onchange="S.month=this.value;renderMain()" class="${I} !w-auto"><button onclick="stepMonth(1)" aria-label="Next month" class="${GHOST} !px-2.5"><i data-lucide="chevron-right" class="h-4 w-4"></i></button></div>`}
+        <div class="flex gap-2 sm:ml-auto"><button onclick="csv(inR('${f}','${to}'))" class="${GHOST}"><i data-lucide="download" class="h-4 w-4"></i>CSV</button><button onclick="printReport('${f}','${to}')" class="${BTN} bg-red-600 text-white"><i data-lucide="printer" class="h-4 w-4"></i>Print</button></div></div>
+      <div class="${CARD} max-w-3xl w-full mx-auto space-y-6">
+        <div class="flex items-baseline justify-between gap-3"><div class="text-lg font-bold">${plabel(f, to)}</div><div class="text-xs text-slate-500">${list.length} entries</div></div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">${stat("Income", t.income, "text-emerald-600 dark:text-emerald-400")}${stat("Expenses", t.exp, "text-rose-600 dark:text-rose-400")}${stat("Withdrawals", t.pocket, "text-amber-600 dark:text-amber-400")}${stat("Balance", t.net, t.net >= 0 ? "text-red-600" : "text-rose-600")}</div>
         ${secs
+          .filter(([ti]) => ti !== "Summary")
           .map(
-            ([ti, h, edit]) =>
-              `<div><div class="flex items-center justify-between mb-3"><h3 class="text-sm font-semibold">${ti}</h3>${edit ? `<button onclick="openBal('${ym}')" class="text-xs text-red-600 font-medium">Edit balances</button>` : ""}</div>${h}</div>`,
+            ([ti, h2, edit]) =>
+              `<div class="border-t border-slate-100 dark:border-slate-800 pt-5"><div class="flex items-center justify-between gap-3 mb-3"><h3 class="text-sm font-semibold">${ti}</h3>${edit ? `<button onclick="openBal('${ym}')" class="text-xs text-red-600 font-medium">Edit balances</button>` : ""}</div>${h2}</div>`,
           )
           .join("")}
       </div>`;
