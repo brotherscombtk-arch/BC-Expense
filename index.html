@@ -1248,6 +1248,9 @@ ${st === "Paid" ? `<div class="pointer-events-none fixed inset-0 flex items-cent
         lucide.createIcons();
       }
       /* ================= Supabase backend ================= */
+      // Must be read before supabase-js processes (and clears) the link's URL hash
+      let IS_RECOVERY = /type=recovery/.test(location.hash + location.search);
+      const LINK_ERR = (/error_description=([^&]+)/.exec(location.hash + location.search) || [])[1];
       const CFG = window.BC_CONFIG || {};
       const TABLE = "entries";
       const TYPES = ["income", "expense", "pocket"];
@@ -1336,7 +1339,7 @@ ${st === "Paid" ? `<div class="pointer-events-none fixed inset-0 flex items-cent
       }
 
       /* ---------- login ---------- */
-      function showLogin() {
+      function showLogin(msg) {
         S.user = null;
         data = [];
         document.getElementById("tabs").innerHTML = "";
@@ -1347,8 +1350,9 @@ ${st === "Paid" ? `<div class="pointer-events-none fixed inset-0 flex items-cent
     <div class="flex items-center gap-2 font-semibold"><i data-lucide="lock" class="h-5 w-5 text-red-600"></i>Sign in</div>
     ${lbl("Email", `<input name="email" type="email" required autocomplete="username" class="${I} mt-1">`, "block")}
     ${lbl("Password", `<input name="password" type="password" required autocomplete="current-password" class="${I} mt-1">`, "block")}
-    <p id="lerr" class="text-xs text-rose-600 min-h-4"></p>
-    <button class="${BTN} bg-red-600 text-white w-full">Sign in</button></form>`;
+    <p id="lerr" class="text-xs text-rose-600 min-h-4">${typeof msg === "string" ? esc(msg) : ""}</p>
+    <button class="${BTN} bg-red-600 text-white w-full">Sign in</button>
+    <button type="button" onclick="showForgot()" class="block w-full text-center text-xs font-medium text-red-600">Forgot password?</button></form>`;
         lucide.createIcons();
       }
       async function login(ev) {
@@ -1368,6 +1372,63 @@ ${st === "Paid" ? `<div class="pointer-events-none fixed inset-0 flex items-cent
           return false;
         }
         await start(r.data.session.user);
+        return false;
+      }
+      const bare = () => {
+        S.user = null;
+        document.getElementById("tabs").innerHTML = "";
+        document.getElementById("userbar").innerHTML = "";
+        notice("");
+      };
+      function showForgot() {
+        bare();
+        document.getElementById("main").innerHTML =
+          `<form class="${CARD} max-w-sm mx-auto mt-10 space-y-3" onsubmit="return sendReset(event)">
+    <div class="flex items-center gap-2 font-semibold"><i data-lucide="key-round" class="h-5 w-5 text-red-600"></i>Reset password</div>
+    <p class="text-sm text-slate-500">Enter your account email. We will send you a link to choose a new password.</p>
+    ${lbl("Email", `<input name="email" type="email" required autocomplete="username" class="${I} mt-1">`, "block")}
+    <p id="lerr" class="text-xs min-h-4"></p>
+    <button class="${BTN} bg-red-600 text-white w-full">Send reset link</button>
+    <button type="button" onclick="showLogin()" class="block w-full text-center text-xs text-slate-500">Back to sign in</button></form>`;
+        lucide.createIcons();
+      }
+      async function sendReset(ev) {
+        ev.preventDefault();
+        const f = ev.target, b = f.querySelector("button"), er = document.getElementById("lerr");
+        const say = (t, ok) => { er.className = "text-xs min-h-4 " + (ok ? "text-emerald-600" : "text-rose-600"); er.textContent = t; };
+        if (location.protocol === "file:") { say("Open the app from its website address (not a saved file) to use password reset."); return false; }
+        b.disabled = true;
+        say("");
+        const r = await sb.auth.resetPasswordForEmail(f.elements.email.value.trim(), { redirectTo: location.origin + location.pathname });
+        if (r.error) { say(r.error.message); b.disabled = false; return false; }
+        say("If this email has an account, a reset link has been sent. Check your inbox and spam folder, then open the link.", true);
+        setTimeout(() => (b.disabled = false), 30000);
+        return false;
+      }
+      function showReset() {
+        bare();
+        document.getElementById("main").innerHTML =
+          `<form class="${CARD} max-w-sm mx-auto mt-10 space-y-3" onsubmit="return saveNewPassword(event)">
+    <div class="flex items-center gap-2 font-semibold"><i data-lucide="lock-keyhole" class="h-5 w-5 text-red-600"></i>Choose a new password</div>
+    ${lbl("New password", `<input name="p1" type="password" minlength="6" required autocomplete="new-password" class="${I} mt-1">`, "block")}
+    ${lbl("Confirm new password", `<input name="p2" type="password" minlength="6" required autocomplete="new-password" class="${I} mt-1">`, "block")}
+    <p id="lerr" class="text-xs text-rose-600 min-h-4"></p>
+    <button class="${BTN} bg-red-600 text-white w-full">Save password</button></form>`;
+        lucide.createIcons();
+      }
+      async function saveNewPassword(ev) {
+        ev.preventDefault();
+        const f = ev.target, b = f.querySelector("button"), er = document.getElementById("lerr");
+        if (f.elements.p1.value !== f.elements.p2.value) { er.textContent = "The two passwords do not match."; return false; }
+        b.disabled = true;
+        er.textContent = "";
+        const r = await sb.auth.updateUser({ password: f.elements.p1.value });
+        if (r.error) { er.textContent = r.error.message; b.disabled = false; return false; }
+        IS_RECOVERY = false;
+        history.replaceState(null, "", location.pathname);
+        const ses = await sb.auth.getSession();
+        if (ses.data.session) await start(ses.data.session.user);
+        else showLogin("Password changed. Please sign in.");
         return false;
       }
       async function signOut() {
@@ -1515,12 +1576,17 @@ ${st === "Paid" ? `<div class="pointer-events-none fixed inset-0 flex items-cent
           return;
         }
         const r = await sb.auth.getSession();
-        if (r.data.session) start(r.data.session.user);
-        else showLogin();
+        if (IS_RECOVERY && r.data.session) showReset();
+        else if (r.data.session) start(r.data.session.user);
+        else if (LINK_ERR) {
+          history.replaceState(null, "", location.pathname);
+          showLogin("That reset link has expired or was already used. Tap “Forgot password?” to get a new one.");
+        } else showLogin();
       }
       if (sb)
         sb.auth.onAuthStateChange((ev) => {
           if (ev === "SIGNED_OUT") setTimeout(showLogin, 0);
+          if (ev === "PASSWORD_RECOVERY") { IS_RECOVERY = true; setTimeout(showReset, 0); }
         });
       renderBrand();
       boot();
