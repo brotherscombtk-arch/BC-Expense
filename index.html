@@ -370,30 +370,34 @@
         return lines(rows, bold);
       }
 
-      // Dashboard: three tappable cards that open the balances window
+      // Dashboard: Opening, Closing (actual) and Calculated (expected) cards.
+      // All three open the same balances window.
       function balanceCards(ym) {
         if (BALERR)
           return `<div class="${CARD} !border-amber-400 text-sm">The balances table is missing. Run <b>update.sql</b> in Supabase, then refresh.</div>`;
         const c = balCheck(ym),
           b = BAL[ym];
-        const card = (label, icon, val, sub, color = "") =>
-          `<button onclick="openBal('${ym}')" class="${CARD} text-left w-full hover:border-red-400 transition"><div class="flex items-center justify-between text-xs text-slate-500">${label}<i data-lucide="${icon}" class="h-4 w-4 text-red-600"></i></div><div class="mt-1 text-xl font-bold ${color}">${val}</div><div class="text-xs text-slate-500 mt-0.5">${sub}</div></button>`;
-        const check = !c
-          ? card("Month check", "scale", "–", "Set opening balances")
-          : !c.closed
-            ? card("Month check", "scale", fmt(c.expected), "Expected at month end")
-            : card(
-                "Month check",
-                "scale",
-                diffText(c.diff),
-                "Expected " + fmt(c.expected) + " · Actual " + fmt(c.actual),
-                diffColor(c.diff),
-              );
-        return `<div><div class="flex items-center justify-between mb-3"><div class="text-sm font-semibold">${monthName(ym)} balances</div><div class="text-xs text-slate-400">Tap a card to edit</div></div>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        ${card("Opening – NADRA balance", "landmark", b ? fmt(b.nadra_open) : "Not set", "Start of month")}
-        ${card("Opening – Drawer cash", "banknote", b ? fmt(b.cash_open) : "Not set", "Start of month")}
-        ${check}</div></div>`;
+        const card = (focus, label, icon, val, sub, extra = "", color = "") =>
+          `<button onclick="openBal('${ym}','${focus}')" class="${CARD} text-left w-full hover:border-red-400 transition"><div class="flex items-center justify-between text-xs text-slate-500">${label}<i data-lucide="${icon}" class="h-4 w-4 text-red-600"></i></div><div class="mt-1 text-xl font-bold ${color}">${val}</div><div class="text-xs text-slate-500 mt-1">${sub}</div>${extra}</button>`;
+        const split = (n, cash) => "NADRA " + fmt(n) + " &nbsp;|&nbsp; Cash " + fmt(cash);
+        const opening = b
+          ? card("bo_n", "Opening balance", "log-in", fmt(Number(b.nadra_open) + Number(b.cash_open)), split(b.nadra_open, b.cash_open))
+          : card("bo_n", "Opening balance", "log-in", "Not set", "Tap to enter the start-of-month balances", "", "text-amber-600");
+        const closing = hasClose(b)
+          ? card(
+              "bc_n",
+              "Closing balance",
+              "log-out",
+              fmt(c.actual),
+              split(b.nadra_close, b.cash_close),
+              `<div class="mt-2 inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold bg-slate-100 dark:bg-slate-800 ${diffColor(c.diff)}">${diffText(c.diff)}</div>`,
+            )
+          : card("bc_n", "Closing balance", "log-out", "Not entered", "Count NADRA balance and drawer cash at month end", "", "text-slate-400");
+        const calc = c
+          ? card("bo_n", "Calculated balance", "calculator", fmt(c.expected), "Opening " + fmt(Number(b.nadra_open) + Number(b.cash_open)) + " + this month " + fmt(c.t.net))
+          : card("bo_n", "Calculated balance", "calculator", "–", "Available once the opening balance is set", "", "text-slate-400");
+        return `<div><div class="flex flex-wrap items-center justify-between gap-2 mb-3"><div class="text-sm font-semibold">${monthName(ym)} balances</div><div class="text-xs text-slate-400">Tap a card to update</div></div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">${opening}${calc}${closing}</div></div>`;
       }
 
       /* ---------- Balances window (modal) ---------- */
@@ -404,7 +408,7 @@
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") closeModal();
       });
-      function openBal(ym) {
+      function openBal(ym, focus) {
         if (BALERR) {
           alert("The balances table is missing. Run update.sql in Supabase first.");
           return;
@@ -437,6 +441,8 @@
       <div class="border-t border-slate-100 dark:border-slate-800 pt-3">${balanceLines(ym)}</div></div>`;
         document.body.appendChild(d);
         lucide.createIcons();
+        const fe = document.getElementById(focus);
+        if (fe) fe.focus();
       }
 
       async function saveBal(ym) {
