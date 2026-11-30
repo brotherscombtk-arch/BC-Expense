@@ -39,9 +39,9 @@
     <div class="lg:flex">
       <aside class="sticky top-0 z-30 lg:h-screen lg:w-60 lg:shrink-0 flex items-center justify-between gap-3 lg:flex-col lg:items-stretch lg:justify-start px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 lg:p-5 bg-white dark:bg-slate-900 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800">
         <div class="flex items-center gap-3">
-          <img src="logo.png" alt="Brothers Communication logo" class="h-10 w-10 rounded-lg object-contain shrink-0" onerror="logoFallback(this)">
+          <div id="brandlogo" class="h-10 w-10 shrink-0 rounded-lg flex items-center justify-center overflow-hidden"></div>
           <div>
-            <h1 class="font-extrabold leading-tight tracking-tight">Brothers Communication</h1>
+            <h1 id="brandname" class="font-extrabold leading-tight tracking-tight">Brothers Communication</h1>
             <p class="text-xs text-slate-500">Income, expenses &amp; reports</p>
           </div>
         </div>
@@ -56,19 +56,38 @@
       </main>
     </div>
     <script>
-      /* ---------- shop details (used on invoices) ---------- */
-      const SHOP = {
+      /* ---------- shop settings (logo + contact details, used in header and invoices) ---------- */
+      const SETKEY = "bc_settings";
+      const SET_DEFAULT = {
         name: "Brothers Communication",
         phone: "0347-4047755",
+        email: "",
         address: "Iqbal Market, Opposite Bahadar Khan Rozi Khan Memorial Hospital, Main Bazaar, Batkhela",
-        logo: "logo.png", // put your logo file next to index.html with this name
+        logo: "",
+        pay_info: "",
+        footer: "Thank you for your business!",
       };
-      function logoFallback(img) {
-        const d = document.createElement("div");
-        d.className = "h-10 w-10 shrink-0 rounded-lg bg-red-600 text-white flex items-center justify-center";
-        d.innerHTML = '<i data-lucide="store"></i>';
-        img.replaceWith(d);
+      let SET = { ...SET_DEFAULT };
+      try { Object.assign(SET, JSON.parse(localStorage.getItem(SETKEY) || "{}")); } catch (e) {}
+      let SETERR = false, INVS = [], INVERR = false;
+      function brandFallback() {
+        const L = document.getElementById("brandlogo");
+        if (!L) return;
+        L.classList.add("bg-red-600", "text-white");
+        L.innerHTML = '<i data-lucide="store"></i>';
         lucide.createIcons();
+      }
+      function renderBrand() {
+        const L = document.getElementById("brandlogo"), N = document.getElementById("brandname");
+        if (N) N.textContent = SET.name || "Brothers Communication";
+        document.title = (SET.name || "Brothers Communication") + " – Shop Closing";
+        if (!L) return;
+        const src = SET.logo || "logo.png";
+        if (L.dataset.src === src) return;
+        L.dataset.src = src;
+        L.classList.remove("bg-red-600", "text-white");
+        L.innerHTML = '<img alt="" class="h-full w-full object-contain" onerror="brandFallback()">';
+        L.firstChild.src = src;
       }
       const NAD = "NADRA / E-Sahulat";
       const CATS = {
@@ -155,6 +174,7 @@
         ["income", "Income", "trending-up"],
         ["expense", "Expenses", "receipt"],
         ["pocket", "Withdrawals", "hand-coins"],
+        ["inv", "Invoices", "file-check"],
         ["reports", "Report", "file-text"],
       ];
       const TL = {
@@ -337,7 +357,7 @@
             return `<li class="flex items-center gap-3 py-3"><span class="h-9 w-9 shrink-0 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center ${c}"><i data-lucide="${ic}" class="h-4 w-4"></i></span>
   <div class="min-w-0 flex-1"><div class="text-sm font-medium truncate">${esc(e.cat)}</div>${sub ? `<div class="text-xs text-slate-500 truncate mt-0.5">${sub}</div>` : ""}</div>
   <div class="text-right"><div class="text-sm font-semibold ${eff >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}">${fmt(eff)}</div>${billed ? `<div class="text-xs text-slate-500 mt-0.5">of ${fmt(e.amt)}</div>` : ""}</div>
-  ${e.type === "income" ? `<button onclick="openInvoice('${e.id}')" aria-label="Create invoice" title="Create invoice" class="p-2 text-slate-400 hover:text-red-600"><i data-lucide="file-text" class="h-4 w-4"></i></button>` : ""}
+  ${e.type === "income" ? `<button onclick="openInvoice('${e.id}')" aria-label="Add to invoice" title="Add to invoice" class="p-2 text-slate-400 hover:text-red-600"><i data-lucide="file-text" class="h-4 w-4"></i></button>` : ""}
   <button onclick="del('${e.id}')" aria-label="Delete entry" class="p-2 -mr-2 text-slate-400 hover:text-red-600"><i data-lucide="trash-2" class="h-4 w-4"></i></button></li>`;
           })
           .join("")}</ul>`;
@@ -744,73 +764,298 @@
       }
 
       /* ---------- Invoices ---------- */
-      const invNo = (e) =>
-        "INV-" + e.date.replace(/-/g, "") + "-" + String(e.id).replace(/-/g, "").slice(0, 5).toUpperCase();
-      const longDate = (d) =>
-        new Date(d + "T00:00:00").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+      const PAYM = [
+        ["Cash", "banknote"],
+        ["Easypaisa", "smartphone"],
+        ["JazzCash", "smartphone"],
+        ["Bank transfer", "landmark"],
+        ["Credit (pay later)", "clock"],
+      ];
+      const newDraft = () => ({ date: localDate(), customer: "", phone: "", items: [{ d: "", q: 1, p: "" }], method: "Cash", paid: "", note: "" });
+      S.inv = newDraft();
+      S.invq = "";
+      const invNo = (v) => "INV-" + String(v.no).padStart(4, "0");
+      const longDate = (d) => new Date(d + "T00:00:00").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+      const itemTot = (i) => (+i.q || 0) * (+i.p || 0);
+      const invSum = (items) => items.reduce((a, i) => a + itemTot(i), 0);
+      const invPaid = (d, total) =>
+        /^Credit/.test(d.method) ? 0 : d.paid === "" || d.paid == null ? total : Math.max(0, Math.min(+d.paid || 0, total));
+      const invStatus = (v) => {
+        const t = Number(v.total), p = Number(v.paid);
+        return p >= t - 0.5 ? "Paid" : p > 0 ? "Partial" : "Unpaid";
+      };
+      const STCOL = {
+        Paid: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300",
+        Partial: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
+        Unpaid: "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300",
+      };
 
+      async function loadInvs() {
+        const r = await sb.from("invoices").select("*").order("no", { ascending: false }).limit(500);
+        if (r.error) { INVERR = true; return; }
+        INVERR = false;
+        INVS = r.data;
+      }
+
+      function entryItems(e) {
+        const svc = e.svc || e.cat;
+        if (e.bill > 0) {
+          const out = [{ d: svc + " – bill paid on your behalf", q: 1, p: e.bill }];
+          if (e.amt - e.bill > 0) out.push({ d: "Service charge", q: 1, p: e.amt - e.bill });
+          return out;
+        }
+        return [{ d: svc, q: 1, p: e.amt }];
+      }
+      function addItems(items, date) {
+        const d = S.inv;
+        if (d.items.length === 1 && !d.items[0].d && !d.items[0].p) d.items = [];
+        d.items.push(...items);
+        if (date) d.date = date;
+      }
+      // small button on each income row
       function openInvoice(id) {
         const e = data.find((x) => String(x.id) === String(id));
         if (!e) return;
+        addItems(entryItems(e), e.date);
+        goTab("inv");
+      }
+      function pickEntries() {
         closeModal();
+        const list = data.filter((e) => e.type === "income" && e.date === S.inv.date);
         const d = document.createElement("div");
         d.id = "modal";
         d.className = "fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-3";
         d.onclick = (ev) => { if (ev.target === d) closeModal(); };
-        d.innerHTML = `<div class="${CARD} w-full max-w-md max-h-[90vh] overflow-y-auto space-y-5">
-          <div class="flex items-start justify-between"><div><div class="font-semibold">Create invoice</div><div class="text-xs text-slate-500">${esc(e.svc || e.cat)} · ${fmt(e.amt)} · ${invNo(e)}</div></div><button onclick="closeModal()" aria-label="Close" class="p-1 text-slate-400 hover:text-red-600"><i data-lucide="x" class="h-5 w-5"></i></button></div>
-          ${lbl("Customer name", `<input id="inv_n" class="${I}" placeholder="e.g. Ahmad Khan" autocomplete="off">`)}
-          ${lbl("Customer phone (optional)", `<input id="inv_p" type="tel" class="${I}" placeholder="03xx-xxxxxxx" autocomplete="off">`)}
-          ${lbl("Remarks (optional, shown on invoice)", `<input id="inv_t" class="${I}" value="${esc(e.note)}">`)}
-          <button onclick="printInvoice('${e.id}')" class="${BTN} bg-red-600 text-white w-full"><i data-lucide="printer" class="h-4 w-4"></i>Open invoice</button></div>`;
+        d.innerHTML = `<div class="${CARD} w-full max-w-md max-h-[90vh] overflow-y-auto space-y-4">
+          <div class="flex items-start justify-between"><div><div class="font-semibold">Add from income entries</div><div class="text-xs text-slate-500">${longDate(S.inv.date)}</div></div><button onclick="closeModal()" aria-label="Close" class="p-1 text-slate-400 hover:text-red-600"><i data-lucide="x" class="h-5 w-5"></i></button></div>
+          ${list.length ? `<div class="divide-y divide-slate-100 dark:divide-slate-800">${list.map((e) => `<label class="flex items-center gap-3 py-2.5 text-sm"><input type="checkbox" class="pe h-4 w-4 accent-red-600" value="${e.id}"><span class="flex-1 min-w-0 truncate">${esc(e.svc || e.cat)}${e.note ? `<span class="text-xs text-slate-500"> · ${esc(e.note)}</span>` : ""}</span><b>${fmt(e.amt)}</b></label>`).join("")}</div>
+          <button onclick="addPicked()" class="${BTN} bg-red-600 text-white w-full">Add selected</button>` : `<p class="text-sm text-slate-500">No income entries on this date. Change the invoice date, or add items by hand.</p>`}</div>`;
         document.body.appendChild(d);
         lucide.createIcons();
-        document.getElementById("inv_n").focus();
+      }
+      function addPicked() {
+        const ids = [...document.querySelectorAll(".pe:checked")].map((c) => c.value);
+        ids.forEach((id) => { const e = data.find((x) => String(x.id) === id); if (e) addItems(entryItems(e)); });
+        closeModal();
+        renderMain();
+      }
+      function invCalc() {
+        const d = S.inv, t = invSum(d.items), p = invPaid(d, t);
+        d.items.forEach((it, i) => { const e = document.getElementById("lt" + i); if (e) e.textContent = fmt(itemTot(it)); });
+        const g = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = fmt(v); };
+        g("invtot", t); g("invrec", p); g("invbal", t - p);
+        const pi = document.getElementById("invpaid");
+        if (pi) pi.placeholder = fmt(t);
+      }
+      const setPaid = (mode) => {
+        const t = invSum(S.inv.items);
+        S.inv.paid = mode === "full" ? "" : mode === "half" ? String(Math.round(t / 2)) : "0";
+        if (mode !== "none" && /^Credit/.test(S.inv.method)) S.inv.method = "Cash";
+        renderMain();
+      };
+
+      function invPage() {
+        const d = S.inv, t = invSum(d.items), p = invPaid(d, t);
+        const rows = d.items.map((it, i) => `<div class="grid grid-cols-12 gap-2 items-center">
+          <input class="${I} col-span-12 sm:col-span-6" placeholder="Service / description" value="${esc(it.d)}" oninput="S.inv.items[${i}].d=this.value">
+          <input type="number" min="0" step="any" class="${I} col-span-3 sm:col-span-2" placeholder="Qty" value="${it.q}" oninput="S.inv.items[${i}].q=this.value;invCalc()">
+          <input type="number" min="0" step="any" class="${I} col-span-4 sm:col-span-2" placeholder="Price" value="${it.p}" oninput="S.inv.items[${i}].p=this.value;invCalc()">
+          <div class="col-span-4 sm:col-span-1 text-right text-sm font-semibold" id="lt${i}">${fmt(itemTot(it))}</div>
+          <button onclick="S.inv.items.splice(${i},1);if(!S.inv.items.length)S.inv.items.push({d:'',q:1,p:''});renderMain()" aria-label="Remove item" class="col-span-1 p-1 text-slate-400 hover:text-red-600"><i data-lucide="x" class="h-4 w-4"></i></button></div>`).join("");
+        const pills = PAYM.map(([m, ic]) => `<button onclick="S.inv.method='${m}';renderMain()" class="${BTN} !px-3 ${d.method === m ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900" : "border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300"}"><i data-lucide="${ic}" class="h-4 w-4"></i>${m}</button>`).join("");
+        const qb = (l, m) => `<button onclick="setPaid('${m}')" class="${GHOST} !py-1 !px-2.5 text-xs">${l}</button>`;
+        const unpaid = INVS.filter((v) => invStatus(v) !== "Paid");
+        const owed = unpaid.reduce((a, v) => a + Number(v.total) - Number(v.paid), 0);
+        const [mf, mt] = monthRange(localDate().slice(0, 7));
+        const mInv = INVS.filter((v) => v.date >= mf && v.date <= mt);
+        return `<h2 class="text-2xl font-extrabold tracking-tight">Invoices</h2>
+        ${INVERR ? `<div class="${CARD} !border-amber-400 text-sm">The invoices table is missing. Run <b>invoices.sql</b> in Supabase (SQL Editor) once, then refresh.</div>` : ""}
+        <div class="grid grid-cols-2 gap-4">${kpi("Billed this month (" + mInv.length + ")", mInv.reduce((a, v) => a + Number(v.total), 0), "file-check", "text-red-600")}${kpi("Still to collect (" + unpaid.length + ")", owed, "clock", owed > 0 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400")}</div>
+        <div class="${CARD} space-y-4">
+          <div class="font-semibold flex items-center gap-2"><i data-lucide="file-plus" class="h-4 w-4 text-red-600"></i>New invoice</div>
+          <div class="grid sm:grid-cols-3 gap-4">
+            ${lbl("Customer name", `<input class="${I}" value="${esc(d.customer)}" oninput="S.inv.customer=this.value" placeholder="Walk-in customer" autocomplete="off">`)}
+            ${lbl("Customer phone (for WhatsApp)", `<input type="tel" class="${I}" value="${esc(d.phone)}" oninput="S.inv.phone=this.value" placeholder="03xx-xxxxxxx" autocomplete="off">`)}
+            ${lbl("Invoice date", `<input type="date" class="${I}" value="${d.date}" onchange="S.inv.date=this.value">`)}
+          </div>
+          <div class="space-y-2"><div class="hidden sm:grid grid-cols-12 gap-2 text-xs text-slate-500"><div class="col-span-6">Service</div><div class="col-span-2">Qty</div><div class="col-span-2">Price (Rs)</div><div class="col-span-1 text-right">Total</div></div>${rows}</div>
+          <div class="flex flex-wrap gap-2"><button onclick="S.inv.items.push({d:'',q:1,p:''});renderMain()" class="${GHOST}"><i data-lucide="plus" class="h-4 w-4"></i>Add item</button><button onclick="pickEntries()" class="${GHOST}"><i data-lucide="list-plus" class="h-4 w-4"></i>Add from income entries</button></div>
+          <div class="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-3">
+            <div class="text-xs font-medium text-slate-500">Payment method</div><div class="flex flex-wrap gap-2">${pills}</div>
+            <div class="grid sm:grid-cols-2 gap-4 items-end">
+              <div><div class="flex items-center justify-between mb-1.5"><span class="text-xs font-medium text-slate-500">Amount received (Rs)</span><span class="flex gap-1">${qb("Full", "full")}${qb("Half", "half")}${qb("None", "none")}</span></div><input id="invpaid" type="number" min="0" step="any" class="${I}" value="${d.paid}" placeholder="${fmt(t)}" oninput="S.inv.paid=this.value;invCalc()"></div>
+              ${lbl("Remarks (optional)", `<input class="${I}" value="${esc(d.note)}" oninput="S.inv.note=this.value">`)}
+            </div>
+            <div class="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 text-sm grid grid-cols-3 gap-2 text-center"><div><div class="text-xs text-slate-500">Total</div><b id="invtot" class="text-base">${fmt(t)}</b></div><div><div class="text-xs text-slate-500">Received</div><b id="invrec" class="text-base text-emerald-600 dark:text-emerald-400">${fmt(p)}</b></div><div><div class="text-xs text-slate-500">Balance due</div><b id="invbal" class="text-base text-rose-600 dark:text-rose-400">${fmt(t - p)}</b></div></div>
+          </div>
+          <div class="flex gap-2"><button onclick="saveInvoice()" class="${BTN} bg-red-600 text-white flex-1"><i data-lucide="printer" class="h-4 w-4"></i>Save &amp; print invoice</button><button onclick="if(confirm('Clear this draft?')){S.inv=newDraft();renderMain()}" class="${GHOST}">Clear</button></div>
+        </div>
+        <div class="${CARD} space-y-3"><div class="flex flex-wrap items-center justify-between gap-3"><div class="font-semibold flex items-center gap-2"><i data-lucide="history" class="h-4 w-4 text-red-600"></i>Invoice history</div><input type="search" placeholder="Search name, phone or number" value="${esc(S.invq)}" oninput="filterInv(this.value)" class="${I} !w-full sm:!w-64"></div><div id="invlist">${invList()}</div></div>`;
+      }
+      function filterInv(v) {
+        S.invq = v;
+        document.getElementById("invlist").innerHTML = invList();
+        lucide.createIcons();
+      }
+      function invList() {
+        const q = (S.invq || "").toLowerCase().trim();
+        const list = INVS.filter((v) => !q || (invNo(v) + " " + v.customer + " " + v.phone).toLowerCase().includes(q));
+        if (!list.length) return '<p class="text-sm text-slate-500 py-6 text-center">No invoices yet.</p>';
+        const ib = "p-2 text-slate-400 hover:text-red-600";
+        return `<ul class="divide-y divide-slate-100 dark:divide-slate-800">${list.map((v) => {
+          const st = invStatus(v), bal = Number(v.total) - Number(v.paid);
+          return `<li class="flex items-center gap-2 py-3"><div class="min-w-0 flex-1"><div class="text-sm font-medium truncate">${esc(v.customer) || "Walk-in customer"}</div><div class="text-xs text-slate-500 truncate">${invNo(v)} · ${longDate(v.date)} · ${esc(v.method)}</div></div>
+          <div class="text-right"><div class="text-sm font-semibold">${fmt(v.total)}</div><span class="inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${STCOL[st]}">${st}${st === "Partial" ? " · due " + fmt(bal) : st === "Unpaid" ? " · due" : ""}</span></div>
+          <div class="flex items-center">${st !== "Paid" ? `<button onclick="markPaid('${v.id}')" title="Mark as paid" class="${ib}"><i data-lucide="circle-check" class="h-4 w-4"></i></button>` : ""}<button onclick="waInvoice('${v.id}')" title="Send on WhatsApp" class="${ib}"><i data-lucide="message-circle" class="h-4 w-4"></i></button><button onclick="printInvoice('${v.id}')" title="Print" class="${ib}"><i data-lucide="printer" class="h-4 w-4"></i></button><button onclick="delInvoice('${v.id}')" title="Delete" class="${ib}"><i data-lucide="trash-2" class="h-4 w-4"></i></button></div></li>`;
+        }).join("")}</ul>`;
       }
 
-      function printInvoice(id) {
-        const e = data.find((x) => String(x.id) === String(id));
-        if (!e) return;
-        const v = (k) => document.getElementById(k).value.trim();
-        const cust = v("inv_n"), phone = v("inv_p"), remark = v("inv_t");
+      async function saveInvoice() {
+        if (INVERR) { alert("The invoices table is missing. Run invoices.sql in Supabase first."); return; }
+        const d = S.inv;
+        const items = d.items.filter((i) => i.d.trim() && +i.p > 0).map((i) => ({ d: i.d.trim(), q: +i.q || 1, p: +i.p }));
+        if (!items.length) { alert("Add at least one service with a price."); return; }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date)) { alert("Please pick a valid date."); return; }
         const w = window.open("", "_blank");
-        if (!w) { alert("Please allow pop-ups to open the invoice."); return; }
-        closeModal();
-        const logo = new URL(SHOP.logo, location.href).href;
-        const svc = e.svc || e.cat;
-        const rows = [];
-        if (e.bill > 0) {
-          rows.push([esc(svc) + '<div class="text-[11px] text-zinc-500">Bill paid on your behalf</div>', e.bill]);
-          if (e.amt - e.bill > 0) rows.push(["Service charge", e.amt - e.bill]);
-        } else {
-          rows.push([esc(svc) + (e.svc && e.cat ? '<div class="text-[11px] text-zinc-500">' + esc(e.cat) + "</div>" : ""), e.amt]);
-        }
-        const body = rows.map((r, i) => `<tr><td class="px-3 py-2.5 border-b border-zinc-200 text-zinc-500">${i + 1}</td><td class="px-3 py-2.5 border-b border-zinc-200">${r[0]}</td><td class="px-3 py-2.5 border-b border-zinc-200 text-right">1</td><td class="px-3 py-2.5 border-b border-zinc-200 text-right">${fmt(r[1])}</td></tr>`).join("");
-        w.document.open();
-        w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${invNo(e)}</title><meta name="color-scheme" content="light"><script src="https://cdn.tailwindcss.com/3.4.17"><\/script><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet"><style>@page{size:A4;margin:12mm} body{font-family:Manrope,system-ui,sans-serif}</style></head>
+        const total = invSum(items);
+        const row = { date: d.date, customer: d.customer.trim(), phone: d.phone.trim(), items, total, paid: invPaid(d, total), method: d.method, note: d.note.trim() };
+        const r = await sb.from("invoices").insert([row]).select();
+        if (r.error) { if (w) w.close(); alert("Could not save the invoice: " + r.error.message); return; }
+        INVS.unshift(r.data[0]);
+        S.inv = newDraft();
+        renderMain();
+        printInvoice(r.data[0].id, w);
+      }
+      async function markPaid(id) {
+        const v = INVS.find((x) => String(x.id) === String(id));
+        if (!v) return;
+        const r = await sb.from("invoices").update({ paid: v.total }).eq("id", id).select();
+        if (r.error || !r.data.length) { alert("Could not update the invoice."); return; }
+        INVS = INVS.map((x) => (x.id === id ? r.data[0] : x));
+        renderMain();
+      }
+      async function delInvoice(id) {
+        if (!confirm("Delete this invoice? Its number will not be reused.")) return;
+        const r = await sb.from("invoices").delete().eq("id", id).select("id");
+        if (r.error || !r.data.length) { alert("Could not delete the invoice."); return; }
+        INVS = INVS.filter((x) => x.id !== id);
+        renderMain();
+      }
+      function waInvoice(id) {
+        const v = INVS.find((x) => String(x.id) === String(id));
+        if (!v) return;
+        let n = (v.phone || "").replace(/\D/g, "");
+        if (n.startsWith("0")) n = "92" + n.slice(1);
+        const bal = Number(v.total) - Number(v.paid);
+        const t = "*" + SET.name + "*\nInvoice " + invNo(v) + " · " + longDate(v.date) + "\nTotal: " + fmt(v.total) + "\nReceived: " + fmt(v.paid) + (bal > 0.5 ? "\nBalance due: " + fmt(bal) : "\nStatus: PAID") + (SET.phone ? "\nCall: " + SET.phone : "") + "\nThank you!";
+        window.open("https://wa.me/" + n + "?text=" + encodeURIComponent(t), "_blank");
+      }
+
+      function invoiceHTML(v) {
+        const total = Number(v.total), paid = Number(v.paid), bal = total - paid, st = invStatus(v);
+        const logo = SET.logo || new URL("logo.png", location.href).href;
+        const col = { Paid: "emerald", Partial: "amber", Unpaid: "rose" }[st];
+        const stc = { Paid: "border-emerald-600 text-emerald-700", Partial: "border-amber-500 text-amber-700", Unpaid: "border-rose-600 text-rose-700" }[st];
+        const td = "px-3 py-2.5 border-b border-zinc-200";
+        const body = v.items.map((i, k) => `<tr><td class="${td} text-zinc-500">${k + 1}</td><td class="${td}">${esc(i.d)}</td><td class="${td} text-right">${i.q}</td><td class="${td} text-right">${fmt(i.p)}</td><td class="${td} text-right font-semibold">${fmt(i.q * i.p)}</td></tr>`).join("");
+        const contact = [SET.phone ? "Phone: " + esc(SET.phone) : "", SET.email ? "Email: " + esc(SET.email) : ""].filter(Boolean).join(" &nbsp;|&nbsp; ");
+        return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${invNo(v)}</title><meta name="color-scheme" content="light"><script src="https://cdn.tailwindcss.com/3.4.17"><\/script><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet"><style>@page{size:A4;margin:12mm} body{font-family:Manrope,system-ui,sans-serif}</style></head>
 <body class="bg-white text-black text-[13px] [print-color-adjust:exact] [-webkit-print-color-adjust:exact]"><div class="mx-auto w-[186mm] py-3">
 <button onclick="print()" class="print:hidden mb-4 rounded bg-red-600 px-4 py-2 text-white font-semibold">Print / Save as PDF</button>
 <div class="flex justify-between items-start gap-6 border-b-4 border-red-600 pb-4 mb-6">
   <div class="flex items-center gap-4"><img src="${logo}" alt="" class="h-20 w-20 object-contain" onerror="this.style.display='none'">
-    <div><div class="text-2xl font-black leading-tight">BROTHERS <span class="text-red-600">COMMUNICATION</span></div>
-    <div class="text-[11px] text-zinc-600 mt-1 max-w-[95mm]">${esc(SHOP.address)}</div>
-    <div class="text-[11px] text-zinc-600">Phone: ${esc(SHOP.phone)}</div></div></div>
+    <div><div class="text-2xl font-black leading-tight uppercase">${esc(SET.name)}</div>
+    <div class="text-[11px] text-zinc-600 mt-1 max-w-[95mm]">${esc(SET.address)}</div>
+    <div class="text-[11px] text-zinc-600">${contact}</div></div></div>
   <div class="text-right"><div class="text-3xl font-black tracking-wide text-red-600">INVOICE</div>
-    <div class="text-[12px] mt-2"><b>No:</b> ${invNo(e)}</div><div class="text-[12px]"><b>Date:</b> ${longDate(e.date)}</div></div>
+    <div class="text-[12px] mt-2"><b>No:</b> ${invNo(v)}</div><div class="text-[12px]"><b>Date:</b> ${longDate(v.date)}</div></div>
 </div>
 <div class="mb-6"><div class="text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-1">Billed to</div>
-  <div class="text-base font-bold">${esc(cust) || "Walk-in customer"}</div>${phone ? `<div class="text-[12px] text-zinc-600">${esc(phone)}</div>` : ""}</div>
-<table class="w-full text-[13px] mb-4"><thead class="bg-black text-white"><tr><th class="px-3 py-2 text-left w-10">#</th><th class="px-3 py-2 text-left">Description</th><th class="px-3 py-2 text-right w-16">Qty</th><th class="px-3 py-2 text-right w-32">Amount</th></tr></thead><tbody>${body}</tbody></table>
-<div class="flex justify-end mb-6"><div class="w-64"><div class="flex justify-between border-t-2 border-black pt-2 text-lg font-extrabold"><span>Total</span><span>${fmt(e.amt)}</span></div>
-  <div class="mt-3 inline-block rounded border-2 border-emerald-600 px-3 py-1 text-emerald-700 font-extrabold tracking-widest">PAID</div></div></div>
-${remark ? `<div class="mb-6 text-[12px]"><b>Remarks:</b> ${esc(remark)}</div>` : ""}
-<div class="border-t border-zinc-300 pt-4 text-center text-[11px] text-zinc-500"><div class="font-semibold text-zinc-700 text-[12px]">Thank you for your business!</div><div>This is a computer-generated invoice and does not require a signature.</div></div>
-</div></body></html>`);
+  <div class="text-base font-bold">${esc(v.customer) || "Walk-in customer"}</div>${v.phone ? `<div class="text-[12px] text-zinc-600">${esc(v.phone)}</div>` : ""}</div>
+<table class="w-full text-[13px] mb-4"><thead class="bg-black text-white"><tr><th class="px-3 py-2 text-left w-10">#</th><th class="px-3 py-2 text-left">Description</th><th class="px-3 py-2 text-right w-14">Qty</th><th class="px-3 py-2 text-right w-24">Price</th><th class="px-3 py-2 text-right w-28">Amount</th></tr></thead><tbody>${body}</tbody></table>
+<div class="flex justify-between items-start gap-6 mb-6">
+  <div class="text-[12px] space-y-2 max-w-[95mm]"><div><b>Payment method:</b> ${esc(v.method)}</div>${SET.pay_info ? `<div class="whitespace-pre-line"><b>Payment details</b><br>${esc(SET.pay_info)}</div>` : ""}${v.note ? `<div><b>Remarks:</b> ${esc(v.note)}</div>` : ""}</div>
+  <div class="w-64"><div class="flex justify-between border-t-2 border-black pt-2 text-lg font-extrabold"><span>Total</span><span>${fmt(total)}</span></div>
+    <div class="flex justify-between py-1 text-[12px]"><span>Received</span><span>${fmt(paid)}</span></div>
+    <div class="flex justify-between py-1 text-[13px] font-bold"><span>Balance due</span><span>${fmt(bal)}</span></div>
+    <div class="mt-3 inline-block rounded border-2 ${stc} px-3 py-1 font-extrabold tracking-widest uppercase">${st}</div></div>
+</div>
+<div class="border-t border-zinc-300 pt-4 text-center text-[11px] text-zinc-500"><div class="font-semibold text-zinc-700 text-[12px]">${esc(SET.footer)}</div><div>This is a computer-generated invoice and does not require a signature.</div></div>
+</div></body></html>`;
+      }
+      function printInvoice(id, w) {
+        const v = INVS.find((x) => String(x.id) === String(id));
+        if (!v) { if (w) w.close(); return; }
+        w = w || window.open("", "_blank");
+        if (!w) { alert("Please allow pop-ups to open the invoice."); return; }
+        w.document.open();
+        w.document.write(invoiceHTML(v));
         w.document.close();
+      }
+
+      /* ---------- Settings page (logo + shop details) ---------- */
+      function settingsPage() {
+        S.logoTmp = undefined;
+        const f = (id, l, v, ph = "", cls = "") => lbl(l, `<input id="${id}" class="${I}" value="${esc(v)}" placeholder="${ph}">`, cls);
+        return `<h2 class="text-2xl font-extrabold tracking-tight">Shop settings</h2>
+        ${SETERR ? `<div class="${CARD} !border-amber-400 text-sm">Shop settings are saved on this device only. Run <b>invoices.sql</b> in Supabase to share them across all devices.</div>` : ""}
+        <div class="${CARD} space-y-5 max-w-2xl">
+          <div class="flex items-center gap-4"><div id="logoprev" class="h-20 w-20 shrink-0 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center text-slate-400 overflow-hidden bg-white">${SET.logo ? `<img src="${SET.logo}" class="h-full w-full object-contain">` : '<i data-lucide="image" class="h-6 w-6"></i>'}</div>
+            <div class="space-y-2"><div class="text-sm font-semibold">Shop logo</div><div class="flex flex-wrap gap-2"><button onclick="document.getElementById('logofile').click()" class="${GHOST}"><i data-lucide="upload" class="h-4 w-4"></i>Upload logo</button><button onclick="clearLogo()" class="${GHOST}">Remove</button></div><p class="text-xs text-slate-500">PNG or JPG from your computer or phone. Shown in the app header and on every invoice.</p><input id="logofile" type="file" accept="image/*" class="hidden" onchange="pickLogo(this)"></div></div>
+          <div class="grid sm:grid-cols-2 gap-4">
+            ${f("st_name", "Shop name", SET.name)}${f("st_phone", "Phone", SET.phone)}
+            ${f("st_email", "Gmail / email", SET.email, "yourshop@gmail.com")}${f("st_footer", "Invoice footer message", SET.footer)}
+            ${lbl("Address", `<textarea id="st_addr" rows="2" class="${I}">${esc(SET.address)}</textarea>`, "sm:col-span-2")}
+            ${lbl("Payment details (optional, printed on invoice)", `<textarea id="st_pay" rows="3" class="${I}" placeholder="Easypaisa / JazzCash: 03xx-xxxxxxx (Account title)&#10;Bank: ...">${esc(SET.pay_info)}</textarea>`, "sm:col-span-2")}
+          </div>
+          <button onclick="saveSettings()" class="${BTN} bg-red-600 text-white"><i data-lucide="save" class="h-4 w-4"></i>Save settings</button>
+        </div>`;
+      }
+      function pickLogo(inp) {
+        const f = inp.files[0];
+        inp.value = "";
+        if (!f) return;
+        const url = URL.createObjectURL(f), img = new Image();
+        img.onload = () => {
+          const k = Math.min(1, 400 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+          c.width = Math.round(img.width * k);
+          c.height = Math.round(img.height * k);
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          S.logoTmp = c.toDataURL("image/png");
+          URL.revokeObjectURL(url);
+          document.getElementById("logoprev").innerHTML = `<img src="${S.logoTmp}" class="h-full w-full object-contain">`;
+        };
+        img.onerror = () => alert("Could not read that image.");
+        img.src = url;
+      }
+      function clearLogo() {
+        S.logoTmp = "";
+        document.getElementById("logoprev").innerHTML = '<i data-lucide="image" class="h-6 w-6"></i>';
+        lucide.createIcons();
+      }
+      async function loadSettings() {
+        const r = await sb.from("shop_settings").select("*").eq("id", 1).maybeSingle();
+        if (r.error) { SETERR = true; return; }
+        SETERR = false;
+        if (r.data) {
+          Object.keys(SET_DEFAULT).forEach((k) => { if (r.data[k] != null) SET[k] = r.data[k]; });
+          try { localStorage.setItem(SETKEY, JSON.stringify(SET)); } catch (e) {}
+        }
+      }
+      async function saveSettings() {
+        const v = (id) => document.getElementById(id).value.trim();
+        const n = { name: v("st_name") || SET_DEFAULT.name, phone: v("st_phone"), email: v("st_email"), address: v("st_addr"), pay_info: v("st_pay"), footer: v("st_footer"), logo: S.logoTmp === undefined ? SET.logo : S.logoTmp };
+        SET = { ...SET, ...n };
+        try { localStorage.setItem(SETKEY, JSON.stringify(SET)); } catch (e) {}
+        const r = await sb.from("shop_settings").upsert({ id: 1, ...n, updated_at: new Date().toISOString() });
+        SETERR = !!r.error;
+        if (r.error) alert("Saved on this device only (" + r.error.message + "). Run invoices.sql in Supabase to share settings across devices.");
+        renderMain();
       }
 
       /* ---------- Pages ---------- */
       function renderMain() {
+        renderBrand();
         const m = document.getElementById("main"),
           T = S.tab,
           day = data.filter((e) => e.date === S.date);
@@ -850,6 +1095,10 @@ ${remark ? `<div class="mb-6 text-[12px]"><b>Remarks:</b> ${esc(remark)}</div>` 
           )
           .join("")}
       </div>`;
+        } else if (T === "inv") {
+          m.innerHTML = invPage();
+        } else if (T === "set") {
+          m.innerHTML = settingsPage();
         } else {
           const own = day.filter((e) => e.type === T),
             x = totals(own),
@@ -958,6 +1207,7 @@ ${remark ? `<div class="mb-6 text-[12px]"><b>Remarks:</b> ${esc(remark)}</div>` 
       function renderUserBar(email) {
         document.getElementById("userbar").innerHTML =
           `<span class="hidden lg:block w-full truncate text-xs text-slate-500 mb-1">${esc(email)}</span>
+    <button title="Shop settings (logo, details)" onclick="goTab('set')" class="${IBTN}"><i data-lucide="settings" class="h-4 w-4"></i></button>
     <button title="Refresh" onclick="refresh()" class="${IBTN}"><i data-lucide="refresh-cw" class="h-4 w-4"></i></button>
     <button title="Download backup (JSON)" onclick="backup()" class="${IBTN}"><i data-lucide="download" class="h-4 w-4"></i></button>
     <button title="Import entries (JSON)" onclick="document.getElementById('imp').click()" class="${IBTN}"><i data-lucide="upload" class="h-4 w-4"></i></button>
@@ -1014,6 +1264,8 @@ ${remark ? `<div class="mb-6 text-[12px]"><b>Remarks:</b> ${esc(remark)}</div>` 
         try {
           data = await fetchAll();
           await loadBal();
+          await loadSettings();
+          await loadInvs();
         } catch (err) {
           m.innerHTML = `<div class="${CARD} max-w-md mx-auto mt-10 space-y-3"><div class="font-semibold text-rose-600">Could not load data</div><p class="text-sm text-slate-500">${esc(err.message || err)}</p><div class="flex gap-2"><button onclick="boot()" class="${BTN} bg-red-600 text-white">Retry</button><button onclick="signOut()" class="${GHOST}">Sign out</button></div></div>`;
           return;
@@ -1151,6 +1403,7 @@ ${remark ? `<div class="mb-6 text-[12px]"><b>Remarks:</b> ${esc(remark)}</div>` 
         sb.auth.onAuthStateChange((ev) => {
           if (ev === "SIGNED_OUT") setTimeout(showLogin, 0);
         });
+      renderBrand();
       boot();
     </script>
   </body>
