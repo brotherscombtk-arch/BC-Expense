@@ -14,9 +14,9 @@
     <script src="config.js"></script>
   </head>
   <body
-    class="bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 min-h-screen pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+    class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 min-h-screen pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
   >
-    <div class="max-w-6xl mx-auto p-3 sm:p-6 space-y-4">
+    <div class="max-w-5xl mx-auto px-4 pt-5 pb-28 sm:p-8 space-y-6">
       <header class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-3">
           <div
@@ -35,12 +35,12 @@
         </div>
         <nav
           id="tabs"
-          class="flex gap-1 p-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto max-w-full"
+          class="fixed bottom-0 inset-x-0 z-40 flex justify-around gap-1 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 sm:static sm:justify-start sm:p-1 sm:rounded-xl sm:border sm:bg-white sm:dark:bg-slate-900"
         ></nav>
         <div id="userbar" class="flex items-center gap-1"></div>
       </header>
       <div id="notice"></div>
-      <div id="main" class="space-y-4"></div>
+      <div id="main" class="space-y-6"></div>
     </div>
     <script>
       const NAD = "NADRA / E-Sahulat";
@@ -144,11 +144,11 @@
         ],
       };
       const I =
-        "w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500";
+        "w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-red-500";
       const CARD =
-        "rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4";
+        "rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm";
       const BTN =
-        "inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap";
+        "inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium whitespace-nowrap";
       const GHOST = BTN + " border border-slate-300 dark:border-slate-700";
       const fmt = (n) =>
         "Rs " + Math.round(Number(n) || 0).toLocaleString("en-PK");
@@ -262,11 +262,11 @@
 
       /* ---------- UI helpers ---------- */
       const kpi = (label, val, icon, color, sub = "") =>
-        `<div class="${CARD}"><div class="flex items-center justify-between text-xs text-slate-500">${label}<i data-lucide="${icon}" class="h-4 w-4 ${color}"></i></div><div class="mt-1 text-xl font-bold ${color}">${fmt(val)}</div>${sub ? `<div class="text-xs text-slate-500 mt-0.5">${sub}</div>` : ""}</div>`;
+        `<div class="${CARD}"><div class="flex items-center justify-between text-xs text-slate-500">${label}<i data-lucide="${icon}" class="h-4 w-4 ${color}"></i></div><div class="mt-2 text-2xl font-bold ${color}">${fmt(val)}</div>${sub ? `<div class="text-xs text-slate-500 mt-0.5">${sub}</div>` : ""}</div>`;
       const kpiRow = (t) =>
-        `<div class="grid grid-cols-2 lg:grid-cols-4 gap-3">${kpi("Income", t.income, "trending-up", "text-emerald-600 dark:text-emerald-400")}${kpi("Expenses", t.exp, "receipt", "text-rose-600 dark:text-rose-400")}${kpi("Withdrawals", t.pocket, "hand-coins", "text-amber-600 dark:text-amber-400")}${kpi("Balance after withdrawals", t.net, "scale", t.net >= 0 ? "text-red-600" : "text-rose-600")}</div>`;
+        `<div class="grid grid-cols-2 lg:grid-cols-4 gap-4">${kpi("Income", t.income, "trending-up", "text-emerald-600 dark:text-emerald-400")}${kpi("Expenses", t.exp, "receipt", "text-rose-600 dark:text-rose-400")}${kpi("Withdrawals", t.pocket, "hand-coins", "text-amber-600 dark:text-amber-400")}${kpi("Balance after withdrawals", t.net, "scale", t.net >= 0 ? "text-red-600" : "text-rose-600")}</div>`;
       const section = (title, icon, body, cls = "") =>
-        `<div class="${CARD} ${cls}"><h3 class="flex items-center gap-2 font-semibold mb-3 text-sm"><i data-lucide="${icon}" class="h-4 w-4 text-red-600"></i>${title}</h3>${body}</div>`;
+        `<div class="${CARD} ${cls}"><h3 class="flex items-center gap-2 font-semibold mb-4"><i data-lucide="${icon}" class="h-4 w-4 text-red-600"></i>${title}</h3>${body}</div>`;
       const lines = (rs, bold = []) =>
         `<div class="divide-y divide-slate-100 dark:divide-slate-800 text-sm">${rs.map(([k, v], i) => `<div class="flex justify-between py-2 ${bold.includes(i) ? "font-bold" : ""}"><span>${k}</span><span>${v}</span></div>`).join("")}</div>`;
       const tbl = (h, r, L = 1, p = false) =>
@@ -289,20 +289,25 @@
       }
       function entryTable(list) {
         if (!list.length)
-          return '<p class="text-sm text-slate-500">No entries yet.</p>';
-        return `<div class="overflow-x-auto"><table class="w-full text-sm"><thead class="text-xs text-slate-500 text-left"><tr><th class="pr-3 py-1">Type</th><th class="pr-3">Details</th><th class="pr-3 text-right">Amount</th><th class="pr-3 text-right">Net effect</th><th></th></tr></thead><tbody>
-  ${list
-    .slice()
-    .reverse()
-    .map((e) => {
-      const [l, c, ic] = TL[e.type];
-      const eff = e.type === "income" ? inc(e) : -e.amt;
-      return `<tr class="border-t border-slate-100 dark:border-slate-800"><td class="py-2 pr-3 ${c} whitespace-nowrap"><i data-lucide="${ic}" class="inline h-4 w-4"></i> ${l}</td>
-   <td class="pr-3">${esc(e.cat)}${e.svc ? " · " + esc(e.svc) : ""}${e.type === "income" && e.bill ? ` <span class="text-xs text-slate-500">(bill ${fmt(e.bill)} from ${fromNadra(e) ? "NADRA balance" : "cash"})</span>` : ""}${e.note ? `<div class="text-xs text-slate-500">${esc(e.note)}</div>` : ""}</td>
-   <td class="pr-3 text-right">${fmt(e.amt)}</td><td class="pr-3 text-right font-semibold ${eff >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}">${fmt(eff)}</td>
-   <td><button onclick="del('${e.id}')" class="p-1 text-slate-400 hover:text-red-600"><i data-lucide="trash-2" class="h-4 w-4"></i></button></td></tr>`;
-    })
-    .join("")}</tbody></table></div>`;
+          return '<p class="text-sm text-slate-500 py-6 text-center">No entries for this day yet.</p>';
+        return `<ul class="divide-y divide-slate-100 dark:divide-slate-800 -my-3">${list
+          .slice()
+          .reverse()
+          .map((e) => {
+            const [l, c, ic] = TL[e.type],
+              eff = e.type === "income" ? inc(e) : -e.amt,
+              billed = e.type === "income" && e.bill,
+              sub = [
+                e.svc,
+                billed ? "bill " + fmt(e.bill) + " from " + (fromNadra(e) ? "NADRA balance" : "cash") : "",
+                e.note,
+              ].filter(Boolean).map(esc).join(", ");
+            return `<li class="flex items-center gap-4 py-4"><span class="h-10 w-10 shrink-0 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center ${c}"><i data-lucide="${ic}" class="h-4 w-4"></i></span>
+  <div class="min-w-0 flex-1"><div class="text-sm font-medium truncate">${esc(e.cat)}</div>${sub ? `<div class="text-xs text-slate-500 truncate mt-0.5">${sub}</div>` : ""}</div>
+  <div class="text-right"><div class="text-sm font-semibold ${eff >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}">${fmt(eff)}</div>${billed ? `<div class="text-xs text-slate-500 mt-0.5">of ${fmt(e.amt)}</div>` : ""}</div>
+  <button onclick="del('${e.id}')" aria-label="Delete entry" class="p-2 -mr-2 text-slate-400 hover:text-red-600"><i data-lucide="trash-2" class="h-4 w-4"></i></button></li>`;
+          })
+          .join("")}</ul>`;
       }
 
       /* ---------- Monthly balances (opening / closing) ---------- */
@@ -367,7 +372,7 @@
         const c = balCheck(ym),
           b = BAL[ym];
         const card = (label, icon, val, sub, color = "") =>
-          `<button onclick="openBal('${ym}')" class="${CARD} text-left w-full hover:border-red-400 transition"><div class="flex items-center justify-between text-xs text-slate-500">${label}<i data-lucide="${icon}" class="h-4 w-4 text-red-600"></i></div><div class="mt-1 text-xl font-bold ${color}">${val}</div><div class="text-xs text-slate-500 mt-0.5">${sub}</div></button>`;
+          `<button onclick="openBal('${ym}')" class="${CARD} text-left w-full hover:border-red-400 transition"><div class="flex items-center justify-between text-xs text-slate-500">${label}<i data-lucide="${icon}" class="h-4 w-4 text-red-600"></i></div><div class="mt-2 text-xl font-bold ${color}">${val}</div><div class="text-xs text-slate-500 mt-0.5">${sub}</div></button>`;
         const check = !c
           ? card("Month check", "scale", "–", "Set opening balances")
           : !c.closed
@@ -379,8 +384,8 @@
                 "Expected " + fmt(c.expected) + " · Actual " + fmt(c.actual),
                 diffColor(c.diff),
               );
-        return `<div><div class="flex items-center justify-between mb-2"><div class="text-xs font-semibold text-slate-500">${monthName(ym).toUpperCase()} BALANCES</div><div class="text-xs text-slate-400">Tap a card to edit</div></div>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        return `<div><div class="flex items-center justify-between mb-3"><div class="text-sm font-semibold">${monthName(ym)} balances</div><div class="text-xs text-slate-400">Tap a card to edit</div></div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         ${card("Opening – NADRA balance", "landmark", b ? fmt(b.nadra_open) : "Not set", "Start of month")}
         ${card("Opening – Drawer cash", "banknote", b ? fmt(b.cash_open) : "Not set", "Start of month")}
         ${check}</div></div>`;
@@ -405,7 +410,7 @@
           sugg = !b && hasClose(pv);
         const val = (x, fb) => (x !== undefined && x !== null ? x : fb);
         const f = (id, v) =>
-          `<input id="${id}" type="number" min="0" step="any" value="${v}" placeholder="0" class="${I} mt-1">`;
+          `<input id="${id}" type="number" min="0" step="any" value="${v}" placeholder="0" class="${I}">`;
         const d = document.createElement("div");
         d.id = "modal";
         d.className =
@@ -413,13 +418,13 @@
         d.onclick = (e) => {
           if (e.target === d) closeModal();
         };
-        d.innerHTML = `<div class="${CARD} w-full max-w-lg max-h-[90vh] overflow-y-auto space-y-4">
+        d.innerHTML = `<div class="${CARD} w-full max-w-lg max-h-[90vh] overflow-y-auto space-y-5">
       <div class="flex items-center justify-between"><div class="font-semibold">${monthName(ym)} – Balances</div><button onclick="closeModal()" class="p-1 text-slate-400 hover:text-red-600"><i data-lucide="x" class="h-5 w-5"></i></button></div>
       ${sugg ? '<p class="text-xs text-amber-600">Opening amounts are filled in from last month\'s closing. Check them and press Save.</p>' : ""}
-      <div><div class="text-xs font-semibold text-slate-500 mb-1">START OF MONTH</div><div class="grid grid-cols-2 gap-3">
+      <div><div class="text-sm font-semibold mb-2">Start of month</div><div class="grid grid-cols-2 gap-4">
         ${lbl("NADRA balance (Rs)", f("bo_n", val(b && b.nadra_open, sugg ? pv.nadra_close : "")))}
         ${lbl("Drawer cash (Rs)", f("bo_c", val(b && b.cash_open, sugg ? pv.cash_close : "")))}</div></div>
-      <div><div class="text-xs font-semibold text-slate-500 mb-1">END OF MONTH</div><div class="grid grid-cols-2 gap-3">
+      <div><div class="text-sm font-semibold mb-2">End of month</div><div class="grid grid-cols-2 gap-4">
         ${lbl("NADRA balance (Rs)", f("bc_n", val(b && b.nadra_close, "")))}
         ${lbl("Drawer cash (Rs)", f("bc_c", val(b && b.cash_close, "")))}</div>
         <p class="text-xs text-slate-400 mt-1">Fill in when the month is over.</p></div>
@@ -476,7 +481,7 @@
 
       /* ---------- Forms ---------- */
       const lbl = (t, inner, cls = "") =>
-        `<label class="text-xs text-slate-500 ${cls}">${t}${inner}</label>`;
+        `<label class="flex flex-col gap-1.5 text-xs font-medium text-slate-500 ${cls}">${t}${inner}</label>`;
       const num = (n, req) =>
         `<input name="${n}" type="number" min="0" step="any" ${req ? "required" : ""} class="${I}" placeholder="0">`;
       const opts = (a) => a.map((x) => `<option>${x}</option>`).join("");
@@ -502,7 +507,7 @@
         );
       }
       const formCard = (btn) =>
-        `<form id="f" class="${CARD} grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end" onsubmit="return add(event)">${formBody()}${lbl("Note (optional)", `<input name="note" class="${I}">`, "sm:col-span-2")}<button class="${BTN} bg-red-600 text-white"><i data-lucide="plus" class="h-4 w-4"></i>${btn}</button></form>`;
+        `<form id="f" class="${CARD} grid sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end" onsubmit="return add(event)">${formBody()}${lbl("Note (optional)", `<input name="note" class="${I}">`, "sm:col-span-2")}<button class="${BTN} bg-red-600 text-white"><i data-lucide="plus" class="h-4 w-4"></i>${btn}</button></form>`;
 
       async function add(ev) {
         ev.preventDefault();
@@ -617,7 +622,7 @@
           return;
         }
         const h2 = (x) =>
-          `<h2 class="text-xs font-bold uppercase tracking-wide border-l-4 border-red-600 pl-2 mb-2">${x}</h2>`;
+          `<h2 class="text-xs font-bold border-l-4 border-red-600 pl-2 mb-2">${x}</h2>`;
         w.document.open();
         w.document
           .write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Report ${plabel(f, to)}</title><meta name="color-scheme" content="light"><script src="https://cdn.tailwindcss.com/3.4.17"><\/script><style>@page{size:A4;margin:12mm}</style></head>
@@ -657,13 +662,13 @@
           day = data.filter((e) => e.date === S.date);
         document.getElementById("tabs").innerHTML = TABS.map(
           ([k, l, ic]) =>
-            `<button onclick="goTab('${k}')" class="${BTN} ${T === k ? "bg-red-600 text-white" : "text-slate-600 dark:text-slate-300"}"><i data-lucide="${ic}" class="h-4 w-4"></i><span class="hidden sm:inline">${l}</span></button>`,
+            `<button onclick="goTab('${k}')" class="flex-1 sm:flex-none flex flex-col sm:flex-row items-center gap-1 sm:gap-2 rounded-lg px-3 py-2 text-[11px] sm:text-sm font-medium ${T === k ? "bg-red-600 text-white" : "text-slate-600 dark:text-slate-300"}"><i data-lucide="${ic}" class="h-5 w-5 sm:h-4 sm:w-4"></i><span>${l}</span></button>`,
         ).join("");
 
         if (T === "dash") {
           m.innerHTML =
             dateBar("Dashboard", "layout-dashboard") +
-            `<div><div class="text-xs font-semibold text-slate-500 mb-2">DAILY SUMMARY</div>${kpiRow(totals(day))}</div>` +
+            `<div><div class="text-sm font-semibold mb-3">Daily summary</div>${kpiRow(totals(day))}</div>` +
             balanceCards(S.date.slice(0, 7));
         } else if (T === "reports") {
           const [f, to] = range(),
@@ -676,12 +681,12 @@
       ${S.preset === "pick" ? `<label class="text-xs font-medium text-slate-500">Month<input type="month" value="${S.month}" onchange="S.month=this.value;renderMain()" class="${I} mt-1"></label>` : ""}
       ${S.preset === "custom" ? dt("From", "from", S.from) + dt("To", "to", S.to) : ""}
       <div class="flex gap-2 ml-auto"><button onclick="csv(inR('${f}','${to}'))" class="${GHOST}"><i data-lucide="download" class="h-4 w-4"></i>CSV</button><button onclick="printReport('${f}','${to}')" class="${BTN} bg-red-600 text-white"><i data-lucide="printer" class="h-4 w-4"></i>Print</button></div></div>
-      <div class="${CARD} max-w-3xl mx-auto space-y-7 !p-5 sm:!p-7">
+      <div class="${CARD} max-w-3xl mx-auto space-y-8 !p-5 sm:!p-8">
         <div class="border-b border-slate-100 dark:border-slate-800 pb-3"><div class="text-xl font-bold">${plabel(f, to)}</div><div class="text-xs text-slate-500">${list.length} entries</div></div>
         ${secs
           .map(
             ([ti, h, edit]) =>
-              `<div><div class="flex items-center justify-between mb-2"><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500">${ti}</h3>${edit ? `<button onclick="openBal('${ym}')" class="text-xs text-red-600 font-medium">Edit balances</button>` : ""}</div>${h}</div>`,
+              `<div><div class="flex items-center justify-between mb-3"><h3 class="text-sm font-semibold">${ti}</h3>${edit ? `<button onclick="openBal('${ym}')" class="text-xs text-red-600 font-medium">Edit balances</button>` : ""}</div>${h}</div>`,
           )
           .join("")}
       </div>`;
@@ -855,7 +860,6 @@
         }
         S.user = user.email;
         renderUserBar(user.email);
-        checkLocal();
         renderMain();
       }
       async function refresh() {
