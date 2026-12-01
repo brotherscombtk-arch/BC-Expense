@@ -339,27 +339,53 @@
         return `<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3"><h2 class="text-2xl font-extrabold tracking-tight">${title}</h2>
   <div class="flex flex-wrap items-center gap-2">${right}<input type="date" value="${S.date}" onchange="S.date=this.value;renderMain()" class="${I} !w-auto"><button onclick="S.date=localDate();renderMain()" class="${GHOST}">Today</button></div></div>`;
       }
+      /* Income is shown as ONE row per category (amounts added together).
+         Tap a row to see the separate transactions behind it. Nothing is merged in the
+         database, so every entry can still be deleted or invoiced on its own. */
+      S.exp = S.exp || {};
+      const gkey = (c) => "g_" + String(c).replace(/[^a-z0-9]/gi, "_");
+      function entryRow(e, nested) {
+        const [l, c, ic] = TL[e.type],
+          eff = e.type === "income" ? inc(e) : -e.amt,
+          billed = e.type === "income" && e.bill,
+          sub = [
+            nested ? "" : e.svc,
+            billed ? "bill " + fmt(e.bill) + " from " + (fromNadra(e) ? "NADRA balance" : "cash") : "",
+            e.note,
+          ].filter(Boolean).map(esc).join(", "),
+          title = nested ? esc(e.svc || e.cat) : esc(e.cat);
+        return `<li class="flex items-center gap-3 ${nested ? "py-2" : "py-3"}">${nested ? "" : `<span class="h-9 w-9 shrink-0 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center ${c}"><i data-lucide="${ic}" class="h-4 w-4"></i></span>`}
+  <div class="min-w-0 flex-1"><div class="${nested ? "text-[13px]" : "text-sm font-medium"} truncate">${title}</div>${sub ? `<div class="text-xs text-slate-500 truncate mt-0.5">${sub}</div>` : ""}</div>
+  <div class="text-right"><div class="${nested ? "text-[13px]" : "text-sm"} font-semibold ${eff >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}">${fmt(eff)}</div>${billed ? `<div class="text-xs text-slate-500 mt-0.5">of ${fmt(e.amt)}</div>` : ""}</div>
+  ${e.type === "income" ? `<button onclick="openInvoice('${e.id}')" aria-label="Add to invoice" title="Add to invoice" class="p-2 text-slate-400 hover:text-red-600"><i data-lucide="file-text" class="h-4 w-4"></i></button>` : ""}
+  <button onclick="del('${e.id}')" aria-label="Delete entry" class="p-2 -mr-2 text-slate-400 hover:text-red-600"><i data-lucide="trash-2" class="h-4 w-4"></i></button></li>`;
+      }
+      function groupRow(cat, arr) {
+        if (arr.length === 1) return entryRow(arr[0]);
+        const [l, c, ic] = TL.income, k = gkey(cat), open = !!S.exp[k],
+          eff = arr.reduce((a, e) => a + inc(e), 0),
+          amt = arr.reduce((a, e) => a + e.amt, 0),
+          anyBill = arr.some((e) => e.bill),
+          svcs = [...new Set(arr.map((e) => e.svc).filter(Boolean))],
+          sub = arr.length + " entries" + (svcs.length ? " · " + svcs.map(esc).join(", ") : "");
+        return `<li class="py-3"><div class="flex items-center gap-3"><span class="h-9 w-9 shrink-0 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center ${c}"><i data-lucide="${ic}" class="h-4 w-4"></i></span>
+  <div class="min-w-0 flex-1 cursor-pointer" onclick="S.exp['${k}']=!S.exp['${k}'];renderMain()"><div class="text-sm font-medium truncate">${esc(cat)}</div><div class="text-xs text-slate-500 truncate mt-0.5">${sub}</div></div>
+  <div class="text-right"><div class="text-sm font-semibold text-emerald-600 dark:text-emerald-400">${fmt(eff)}</div>${anyBill ? `<div class="text-xs text-slate-500 mt-0.5">of ${fmt(amt)}</div>` : ""}</div>
+  <button onclick="openInvoice('${arr.map((e) => e.id).join(",")}')" aria-label="Add all to invoice" title="Add all to invoice" class="p-2 text-slate-400 hover:text-red-600"><i data-lucide="file-text" class="h-4 w-4"></i></button>
+  <button onclick="S.exp['${k}']=!S.exp['${k}'];renderMain()" aria-label="${open ? "Hide" : "Show"} entries" title="${open ? "Hide" : "Show"} entries" class="p-2 -mr-2 text-slate-400 hover:text-red-600"><i data-lucide="${open ? "chevron-up" : "chevron-down"}" class="h-4 w-4"></i></button></div>
+  ${open ? `<ul class="mt-2 ml-[18px] pl-6 border-l-2 border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">${arr.map((e) => entryRow(e, true)).join("")}</ul>` : ""}</li>`;
+      }
       function entryTable(list) {
         if (!list.length)
           return '<p class="text-sm text-slate-500 py-6 text-center">No entries for this day yet.</p>';
-        return `<ul class="divide-y divide-slate-100 dark:divide-slate-800 -my-3">${list
-          .slice()
-          .reverse()
-          .map((e) => {
-            const [l, c, ic] = TL[e.type],
-              eff = e.type === "income" ? inc(e) : -e.amt,
-              billed = e.type === "income" && e.bill,
-              sub = [
-                e.svc,
-                billed ? "bill " + fmt(e.bill) + " from " + (fromNadra(e) ? "NADRA balance" : "cash") : "",
-                e.note,
-              ].filter(Boolean).map(esc).join(", ");
-            return `<li class="flex items-center gap-3 py-3"><span class="h-9 w-9 shrink-0 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center ${c}"><i data-lucide="${ic}" class="h-4 w-4"></i></span>
-  <div class="min-w-0 flex-1"><div class="text-sm font-medium truncate">${esc(e.cat)}</div>${sub ? `<div class="text-xs text-slate-500 truncate mt-0.5">${sub}</div>` : ""}</div>
-  <div class="text-right"><div class="text-sm font-semibold ${eff >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}">${fmt(eff)}</div>${billed ? `<div class="text-xs text-slate-500 mt-0.5">of ${fmt(e.amt)}</div>` : ""}</div>
-  ${e.type === "income" ? `<button onclick="openInvoice('${e.id}')" aria-label="Add to invoice" title="Add to invoice" class="p-2 text-slate-400 hover:text-red-600"><i data-lucide="file-text" class="h-4 w-4"></i></button>` : ""}
-  <button onclick="del('${e.id}')" aria-label="Delete entry" class="p-2 -mr-2 text-slate-400 hover:text-red-600"><i data-lucide="trash-2" class="h-4 w-4"></i></button></li>`;
-          })
+        const order = [], groups = new Map();
+        list.slice().reverse().forEach((e) => {
+          if (e.type !== "income") { order.push({ e }); return; }
+          if (!groups.has(e.cat)) { groups.set(e.cat, []); order.push({ g: e.cat }); }
+          groups.get(e.cat).push(e);
+        });
+        return `<ul class="divide-y divide-slate-100 dark:divide-slate-800 -my-3">${order
+          .map((o) => (o.e ? entryRow(o.e) : groupRow(o.g, groups.get(o.g))))
           .join("")}</ul>`;
       }
 
@@ -813,10 +839,15 @@
         if (date) d.date = date;
       }
       // small button on each income row
-      function openInvoice(id) {
-        const e = data.find((x) => String(x.id) === String(id));
-        if (!e) return;
-        addItems(entryItems(e), e.date);
+      function openInvoice(ids) {
+        const es = String(ids).split(",").map((id) => data.find((x) => String(x.id) === id)).filter(Boolean);
+        if (!es.length) return;
+        const merged = [];
+        es.reverse().flatMap(entryItems).forEach((it) => {
+          const m = merged.find((x) => x.d === it.d);
+          if (m) m.p += it.p; else merged.push({ ...it });
+        });
+        addItems(merged, es[0].date);
         goTab("inv");
       }
       function pickEntries() {
