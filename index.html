@@ -174,6 +174,7 @@
         ["income", "Income", "trending-up"],
         ["expense", "Expenses", "receipt"],
         ["pocket", "Withdrawals", "hand-coins"],
+        ["stock", "Stock", "package"],
         ["inv", "Invoices", "file-check"],
         ["reports", "Report", "file-text"],
       ];
@@ -1143,6 +1144,333 @@ ${st === "Paid" ? `<div class="pointer-events-none fixed inset-0 flex items-cent
         w.document.close();
       }
 
+      /* ---------- Stock management ---------- */
+      let STK = [], STKP = [], STKERR = false;
+      S.stk = { view: "all", q: "", cat: "", st: "all" };
+      const UNITS = ["pcs", "box", "pack", "dozen", "set", "kg", "litre", "meter", "roll"];
+      const STK_CATS = ["Mobile accessories", "Chargers & cables", "SIM / Load cards", "Stationery", "Printing supplies", "Electronics", "Other"];
+      const qf = (n) => Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+      const m2 = (n) => "Rs " + Number(n || 0).toLocaleString("en-PK", { maximumFractionDigits: 2 });
+      const stkState = (i) =>
+        i.status === "archived" ? "archived" : i.status === "finished" ? "finished"
+        : i.status === "out" || Number(i.qty) <= 0 ? "out"
+        : Number(i.min_qty) > 0 && Number(i.qty) <= Number(i.min_qty) ? "low" : "ok";
+      const needsBuy = (i) => i.status !== "archived" && (i.need_buy || ["out", "finished", "low"].includes(stkState(i)));
+      const SCHIP = {
+        ok: ["In stock", "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"],
+        low: ["Low stock", "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"],
+        out: ["Out of stock", "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300"],
+        finished: ["Finished", "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"],
+        archived: ["Archived", "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"],
+      };
+      const schip = (k) => `<span class="inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${SCHIP[k][1]}">${SCHIP[k][0]}</span>`;
+      const trend = (i) => {
+        const p = Number(i.prev_price), b = Number(i.buy_price);
+        if (!(p > 0) || p === b) return "";
+        const pc = Math.round(((b - p) / p) * 100) || (b > p ? 1 : -1);
+        return b > p
+          ? `<span class="text-rose-600 dark:text-rose-400">▲ ${Math.abs(pc)}%</span>`
+          : `<span class="text-emerald-600 dark:text-emerald-400">▼ ${Math.abs(pc)}%</span>`;
+      };
+      const suggQty = (i) => (Number(i.reorder_qty) > 0 ? Number(i.reorder_qty) : Math.max(Math.ceil(Number(i.min_qty) * 2 - Number(i.qty)), 1));
+      const stkItem = (id) => STK.find((x) => String(x.id) === String(id));
+
+      async function loadStock() {
+        const a = await sb.from("stock_items").select("*").order("name");
+        const b = await sb.from("stock_prices").select("*").order("date", { ascending: false }).order("created_at", { ascending: false }).limit(3000);
+        if (a.error || b.error) { const was = STKERR; STKERR = true; return !was; }
+        const changed = STKERR || JSON.stringify(a.data) !== JSON.stringify(STK) || JSON.stringify(b.data) !== JSON.stringify(STKP);
+        STKERR = false; STK = a.data; STKP = b.data;
+        return changed;
+      }
+      async function stkSave(id, patch) {
+        const r = await sb.from("stock_items").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id).select();
+        if (r.error || !r.data.length) { alert("Could not update the item: " + (r.error ? r.error.message : "not allowed")); return false; }
+        STK = STK.map((x) => (x.id === id ? r.data[0] : x));
+        return true;
+      }
+      function stkModal(inner) {
+        closeModal();
+        const d = document.createElement("div");
+        d.id = "modal";
+        d.className = "fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-3";
+        d.onclick = (ev) => { if (ev.target === d) closeModal(); };
+        d.innerHTML = `<div class="${CARD} w-full max-w-lg max-h-[92vh] overflow-y-auto space-y-4">${inner}</div>`;
+        document.body.appendChild(d);
+        lucide.createIcons();
+      }
+      const mhead = (t, sub = "") =>
+        `<div class="flex items-start justify-between gap-3"><div class="min-w-0"><div class="font-semibold truncate">${t}</div>${sub ? `<div class="text-xs text-slate-500">${sub}</div>` : ""}</div><button onclick="closeModal()" aria-label="Close" class="p-1 text-slate-400 hover:text-red-600"><i data-lucide="x" class="h-5 w-5"></i></button></div>`;
+      const cnt = (label, n, icon, color) =>
+        `<div class="${CARD}"><div class="flex items-center justify-between text-xs text-slate-500">${label}<i data-lucide="${icon}" class="h-4 w-4 ${color}"></i></div><div class="mt-1 text-xl font-bold ${color}">${n}</div></div>`;
+
+      /* ---- main page ---- */
+      function stockPage() {
+        const act = STK.filter((i) => i.status !== "archived"),
+          value = act.reduce((a, i) => a + Number(i.qty) * Number(i.buy_price), 0),
+          low = act.filter((i) => stkState(i) === "low").length,
+          gone = act.filter((i) => ["out", "finished"].includes(stkState(i))).length,
+          nbuy = STK.filter(needsBuy).length, v = S.stk.view;
+        const tab = (k, n) => `<button onclick="S.stk.view='${k}';renderMain()" class="rounded-md px-3 py-1.5 text-sm font-medium ${v === k ? "bg-white dark:bg-slate-700 text-red-600 shadow-sm" : "text-slate-600 dark:text-slate-400"}">${n}</button>`;
+        const cats = [...new Set(STK.map((i) => i.category).filter(Boolean))].sort();
+        return `<div class="flex flex-wrap items-center justify-between gap-3"><h2 class="text-2xl font-extrabold tracking-tight">Stock</h2><button onclick="stkForm()" class="${BTN} bg-red-600 text-white"><i data-lucide="plus" class="h-4 w-4"></i>Add item</button></div>
+        ${STKERR ? `<div class="${CARD} !border-amber-400 text-sm">The stock tables are missing. Run <b>stock.sql</b> in Supabase (SQL Editor) once, then refresh.</div>` : ""}
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">${cnt("Items in stock list", act.length, "package", "text-slate-700 dark:text-slate-200")}${kpi("Stock value (at buy price)", value, "wallet", "text-emerald-600 dark:text-emerald-400")}${cnt("Low stock", low, "triangle-alert", "text-amber-600 dark:text-amber-400")}${cnt("Out / finished", gone, "package-x", "text-rose-600 dark:text-rose-400")}</div>
+        <div class="inline-flex rounded-lg bg-slate-100 dark:bg-slate-800 p-1 gap-1">${tab("all", "All items")}${tab("buy", "To buy (" + nbuy + ")")}</div>
+        ${v === "buy" ? buyView() : `<div class="${CARD} space-y-3"><div class="grid sm:grid-cols-3 gap-2"><input type="search" placeholder="Search item, category, supplier" value="${esc(S.stk.q)}" oninput="stkSet('q',this.value)" class="${I} sm:col-span-1">
+          <select onchange="stkSet('cat',this.value)" class="${I}"><option value="">All categories</option>${cats.map((c) => `<option ${S.stk.cat === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+          <select onchange="stkSet('st',this.value)" class="${I}">${[["all", "All active"], ["ok", "In stock"], ["low", "Low stock"], ["out", "Out of stock"], ["finished", "Finished"], ["archived", "Archived"]].map(([k, n]) => `<option value="${k}" ${S.stk.st === k ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+          <div id="stklist">${stkList()}</div></div>`}`;
+      }
+      function stkSet(k, val) {
+        S.stk[k] = val;
+        const el = document.getElementById("stklist");
+        if (el) { el.innerHTML = stkList(); lucide.createIcons(); }
+      }
+      function stkList() {
+        const { q, cat, st } = S.stk, ql = q.toLowerCase().trim(), pr = { out: 0, finished: 0, low: 1, ok: 2, archived: 3 };
+        const list = STK.filter((i) => {
+          const s = stkState(i);
+          if (st === "all" ? s === "archived" : s !== st) return false;
+          if (cat && i.category !== cat) return false;
+          return !ql || [i.name, i.category, i.supplier, i.note].join(" ").toLowerCase().includes(ql);
+        }).sort((a, b) => pr[stkState(a)] - pr[stkState(b)] || a.name.localeCompare(b.name));
+        if (!list.length) return `<p class="text-sm text-slate-500 py-8 text-center">${STK.length ? "No items match." : "No stock items yet. Tap “Add item” to start."}</p>`;
+        const ib = "p-2 text-slate-400 hover:text-red-600";
+        return `<ul class="divide-y divide-slate-100 dark:divide-slate-800">${list.map((i) => {
+          const s = stkState(i);
+          return `<li class="flex items-center gap-2 py-3"><div class="min-w-0 flex-1 cursor-pointer" onclick="stkDetail('${i.id}')"><div class="text-sm font-medium truncate">${esc(i.name)}</div><div class="text-xs text-slate-500 truncate mt-0.5">${[esc(i.category), m2(i.buy_price)].filter(Boolean).join(" · ")} ${trend(i)}</div></div>
+          <div class="text-right cursor-pointer" onclick="stkDetail('${i.id}')"><div class="text-sm font-semibold">${qf(i.qty)} <span class="text-xs font-normal text-slate-500">${esc(i.unit)}</span></div>${schip(s)}</div>
+          <button onclick="stkRestock('${i.id}')" title="Restock (record a purchase)" aria-label="Restock" class="${ib}"><i data-lucide="shopping-cart" class="h-4 w-4"></i></button><button onclick="stkAdjust('${i.id}')" title="Adjust quantity" aria-label="Adjust quantity" class="${ib} -mr-2"><i data-lucide="arrow-up-down" class="h-4 w-4"></i></button></li>`;
+        }).join("")}</ul>`;
+      }
+
+      /* ---- purchase planning ---- */
+      function buyGroups() {
+        const g = {};
+        STK.filter(needsBuy).forEach((i) => { const k = i.supplier || ""; (g[k] = g[k] || []).push(i); });
+        return Object.entries(g).sort((a, b) => (a[0] === "" ? 1 : b[0] === "" ? -1 : a[0].localeCompare(b[0])));
+      }
+      const buyCost = (arr) => arr.reduce((a, i) => a + suggQty(i) * Number(i.buy_price), 0);
+      function buyView() {
+        const groups = buyGroups(), all = groups.flatMap((x) => x[1]);
+        if (!all.length) return `<div class="${CARD} text-center py-10 text-sm text-slate-500"><i data-lucide="circle-check" class="h-8 w-8 mx-auto text-emerald-500 mb-2"></i>Nothing to buy right now. Everything is in stock.</div>`;
+        const ib = "p-2 text-slate-400 hover:text-red-600";
+        return `<div class="${CARD} flex flex-wrap items-center justify-between gap-3"><div><div class="font-semibold">${all.length} item${all.length > 1 ? "s" : ""} to buy</div><div class="text-xs text-slate-500">Estimated cost ${m2(buyCost(all))} (at last buy price)</div></div>
+          <div class="flex gap-2"><button onclick="stkShare()" class="${GHOST}"><i data-lucide="message-circle" class="h-4 w-4"></i>WhatsApp</button><button onclick="stkPrint()" class="${GHOST}"><i data-lucide="printer" class="h-4 w-4"></i>Print</button></div></div>
+        ${groups.map(([sup, arr]) => {
+          const ph = (arr.find((i) => i.supplier_phone) || {}).supplier_phone || "";
+          return `<div class="${CARD} space-y-1"><div class="flex flex-wrap items-center justify-between gap-2"><div class="font-semibold flex items-center gap-2"><i data-lucide="truck" class="h-4 w-4 text-red-600"></i>${esc(sup) || "No supplier set"}</div><div class="flex items-center gap-3 text-xs text-slate-500">${ph ? `<a href="tel:${esc(ph)}" class="inline-flex items-center gap-1 text-red-600 font-medium"><i data-lucide="phone" class="h-3.5 w-3.5"></i>${esc(ph)}</a>` : ""}<span>≈ ${m2(buyCost(arr))}</span></div></div>
+          <ul class="divide-y divide-slate-100 dark:divide-slate-800">${arr.map((i) => {
+            const s = stkState(i), sq = suggQty(i);
+            return `<li class="flex items-center gap-2 py-3"><div class="min-w-0 flex-1 cursor-pointer" onclick="stkDetail('${i.id}')"><div class="text-sm font-medium truncate">${esc(i.name)}</div><div class="text-xs text-slate-500 mt-0.5">${s === "ok" ? "Marked to buy" : schip(s)} · have ${qf(i.qty)} ${esc(i.unit)}</div></div>
+            <div class="text-right"><div class="text-sm font-semibold">Buy ${qf(sq)} ${esc(i.unit)}</div><div class="text-xs text-slate-500">≈ ${m2(sq * Number(i.buy_price))}</div></div>
+            <button onclick="stkRestock('${i.id}',${sq})" class="${BTN} !py-1.5 !px-2.5 text-xs bg-red-600 text-white">Bought</button>
+            <button onclick="stkArchive('${i.id}')" title="Stop restocking this item" aria-label="Archive" class="${ib} -mr-2"><i data-lucide="archive" class="h-4 w-4"></i></button></li>`;
+          }).join("")}</ul></div>`;
+        }).join("")}`;
+      }
+      function buyText() {
+        const groups = buyGroups(), all = groups.flatMap((x) => x[1]);
+        let t = "*Purchase list – " + longDate(localDate()) + "*\n";
+        groups.forEach(([sup, arr]) => {
+          const ph = (arr.find((i) => i.supplier_phone) || {}).supplier_phone;
+          t += "\n_" + (sup || "No supplier") + "_" + (ph ? " (" + ph + ")" : "") + "\n";
+          arr.forEach((i) => { t += "• " + i.name + " – " + qf(suggQty(i)) + " " + i.unit + "\n"; });
+        });
+        return t + "\nEstimated total: " + m2(buyCost(all));
+      }
+      function stkShare() { window.open("https://wa.me/?text=" + encodeURIComponent(buyText()), "_blank"); }
+      function stkPrint() {
+        const w = window.open("", "_blank");
+        if (!w) { alert("Please allow pop-ups to print."); return; }
+        const groups = buyGroups(), all = groups.flatMap((x) => x[1]);
+        w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Purchase list</title><style>body{font-family:system-ui,sans-serif;max-width:190mm;margin:10mm auto;color:#111}h1{font-size:20px;margin:0}h2{font-size:14px;margin:18px 0 6px;border-bottom:2px solid #D4202B;padding-bottom:3px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 8px;border-bottom:1px solid #ddd;text-align:left}td:nth-child(n+2),th:nth-child(n+2){text-align:right}.b{display:inline-block;width:12px;height:12px;border:1.5px solid #333;margin-right:8px;vertical-align:-2px}@page{margin:12mm}</style></head><body>
+        <h1>${esc(SET.name)} – Purchase list</h1><div style="font-size:12px;color:#555">${longDate(localDate())} · ${all.length} items · estimated ${m2(buyCost(all))}</div>
+        ${groups.map(([sup, arr]) => `<h2>${esc(sup) || "No supplier set"}${(arr.find((i) => i.supplier_phone) || {}).supplier_phone ? " · " + esc(arr.find((i) => i.supplier_phone).supplier_phone) : ""}</h2><table><tr><th>Item</th><th>Have</th><th>Buy</th><th>Est. cost</th></tr>${arr.map((i) => `<tr><td><span class="b"></span>${esc(i.name)}</td><td>${qf(i.qty)} ${esc(i.unit)}</td><td><b>${qf(suggQty(i))} ${esc(i.unit)}</b></td><td>${m2(suggQty(i) * Number(i.buy_price))}</td></tr>`).join("")}</table>`).join("")}
+        <script>setTimeout(()=>print(),300)<\/script></body></html>`);
+        w.document.close();
+      }
+
+      /* ---- item details + price history ---- */
+      function spark(rows) {
+        const pts = rows.filter((r) => Number(r.price) > 0).slice(0, 20).reverse();
+        if (pts.length < 2) return "";
+        const v = pts.map((r) => Number(r.price)), lo = Math.min(...v), hi = Math.max(...v), W = 300, H = 56, p = 6;
+        const x = (i) => p + (i * (W - 2 * p)) / (pts.length - 1), y = (n) => (hi === lo ? H / 2 : H - p - ((n - lo) / (hi - lo)) * (H - 2 * p));
+        const line = pts.map((r, i) => x(i) + "," + y(Number(r.price))).join(" ");
+        return `<div><svg viewBox="0 0 ${W} ${H}" class="w-full h-14 text-red-600"><polyline points="${line}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>${pts.map((r, i) => `<circle cx="${x(i)}" cy="${y(Number(r.price))}" r="3" fill="currentColor"/>`).join("")}</svg><div class="flex justify-between text-[11px] text-slate-500"><span>Lowest ${m2(lo)}</span><span>Highest ${m2(hi)}</span></div></div>`;
+      }
+      function stkDetail(id) {
+        const i = stkItem(id);
+        if (!i) return;
+        const s = stkState(i), hist = STKP.filter((h) => String(h.item_id) === String(id)).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : String(b.created_at).localeCompare(String(a.created_at))));
+        const buy = Number(i.buy_price), sell = i.sell_price == null ? null : Number(i.sell_price);
+        const st = (l, v) => `<div class="rounded-lg bg-slate-50 dark:bg-slate-800/60 p-2.5"><div class="text-[11px] text-slate-500">${l}</div><div class="text-sm font-semibold mt-0.5 break-words">${v || "—"}</div></div>`;
+        const ab = (ic, t, fn, cls = "") => `<button onclick="${fn}" class="${GHOST} !px-2.5 text-xs ${cls}"><i data-lucide="${ic}" class="h-4 w-4"></i>${t}</button>`;
+        const rows = hist.map((h, k) => {
+          const prev = hist[k + 1], d = prev && Number(prev.price) > 0 ? ((Number(h.price) - Number(prev.price)) / Number(prev.price)) * 100 : null;
+          const ch = d === null || Math.abs(d) < 0.05 ? "" : d > 0 ? `<span class="text-rose-600 dark:text-rose-400">▲ ${Math.abs(d).toFixed(1)}%</span>` : `<span class="text-emerald-600 dark:text-emerald-400">▼ ${Math.abs(d).toFixed(1)}%</span>`;
+          return `<li class="flex items-center gap-2 py-2 text-sm"><div class="min-w-0 flex-1"><div class="font-medium">${m2(h.price)} <span class="text-xs">${ch}</span></div><div class="text-xs text-slate-500 truncate">${longDate(h.date)}${Number(h.qty) > 0 ? " · bought " + qf(h.qty) + " " + esc(i.unit) : " · price updated"}${h.supplier ? " · " + esc(h.supplier) : ""}</div></div><button onclick="stkDelPrice('${h.id}','${i.id}')" aria-label="Delete record" class="p-1.5 text-slate-300 hover:text-red-600"><i data-lucide="trash-2" class="h-3.5 w-3.5"></i></button></li>`;
+        }).join("");
+        stkModal(`${mhead(esc(i.name), esc(i.category) || "No category")}
+        <div class="flex items-center gap-2">${schip(s)}${needsBuy(i) ? '<span class="text-xs text-slate-500">On the purchase list</span>' : ""}</div>
+        <div class="grid grid-cols-2 gap-2">${st("In stock", qf(i.qty) + " " + esc(i.unit))}${st("Reorder when at or below", Number(i.min_qty) > 0 ? qf(i.min_qty) + " " + esc(i.unit) : "")}
+          ${st("Buy price", m2(buy) + " " + trend(i))}${st("Previous price", Number(i.prev_price) > 0 ? m2(i.prev_price) : "")}
+          ${st("Selling price", sell != null ? m2(sell) + (buy > 0 && sell > 0 ? ` <span class="text-xs font-normal text-slate-500">(${Math.round(((sell - buy) / buy) * 100)}% margin)</span>` : "") : "")}${st("Stock value", m2(Number(i.qty) * buy))}
+          ${st("Supplier", esc(i.supplier) + (i.supplier_phone ? ` <a href="tel:${esc(i.supplier_phone)}" class="block text-xs text-red-600 font-medium">${esc(i.supplier_phone)}</a>` : ""))}${st("Last purchase", i.last_purchase ? longDate(i.last_purchase) : "")}</div>
+        ${i.note ? `<p class="text-sm text-slate-600 dark:text-slate-300">${esc(i.note)}</p>` : ""}
+        <div class="flex flex-wrap gap-2"><button onclick="stkRestock('${i.id}')" class="${BTN} !py-2 bg-red-600 text-white"><i data-lucide="shopping-cart" class="h-4 w-4"></i>Restock</button>
+          ${ab("arrow-up-down", "Adjust qty", `stkAdjust('${i.id}')`)}${s !== "out" && s !== "archived" ? ab("package-x", "Out of stock", `stkMark('${i.id}','out')`) : ""}${s !== "finished" && s !== "archived" ? ab("circle-slash", "Finished", `stkMark('${i.id}','finished')`) : ""}
+          ${s !== "archived" ? ab("list-plus", i.need_buy ? "Remove from buy list" : "Add to buy list", `stkToggleBuy('${i.id}')`) : ""}${ab("pencil", "Edit", `stkForm('${i.id}')`)}${ab("archive", s === "archived" ? "Restore" : "Archive", `stkArchive('${i.id}')`)}${ab("trash-2", "Delete", `stkDelete('${i.id}')`, "text-rose-600")}</div>
+        <div class="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-2"><div class="text-sm font-semibold flex items-center gap-2"><i data-lucide="chart-line" class="h-4 w-4 text-red-600"></i>Price history</div>${spark(hist)}${rows ? `<ul class="divide-y divide-slate-100 dark:divide-slate-800">${rows}</ul>` : '<p class="text-xs text-slate-500">No purchases recorded yet. Use Restock to record one; the price is tracked each time.</p>'}</div>`);
+      }
+      async function stkDelPrice(hid, iid) {
+        if (!confirm("Delete this price record? Current stock and price are not changed.")) return;
+        const r = await sb.from("stock_prices").delete().eq("id", hid).select("id");
+        if (r.error || !r.data.length) { alert("Could not delete the record."); return; }
+        STKP = STKP.filter((h) => h.id !== hid);
+        stkDetail(iid);
+      }
+
+      /* ---- add / edit item ---- */
+      function stkForm(id) {
+        const i = id ? stkItem(id) : null, v = (k, d = "") => esc(i && i[k] != null ? i[k] : d);
+        const f = (k, l, type = "text", extra = "") => lbl(l, `<input id="sf_${k}" type="${type}" ${type === "number" ? 'min="0" step="any" inputmode="decimal"' : ""} class="${I}" value="${extra}" autocomplete="off">`);
+        stkModal(`${mhead(i ? "Edit item" : "Add stock item")}
+        <div class="grid sm:grid-cols-2 gap-3">
+          ${lbl("Item name *", `<input id="sf_name" class="${I}" value="${v("name")}" placeholder="e.g. Type-C charger" autocomplete="off">`, "sm:col-span-2")}
+          ${lbl("Category", `<input id="sf_category" list="stk_cats" class="${I}" value="${v("category")}" placeholder="Choose or type"><datalist id="stk_cats">${[...new Set([...STK.map((x) => x.category).filter(Boolean), ...STK_CATS])].map((c) => `<option value="${esc(c)}">`).join("")}</datalist>`)}
+          ${lbl("Unit", `<input id="sf_unit" list="stk_units" class="${I}" value="${v("unit", "pcs")}"><datalist id="stk_units">${UNITS.map((u) => `<option value="${u}">`).join("")}</datalist>`)}
+          ${f("qty", i ? "Quantity in stock" : "Opening quantity", "number", v("qty", ""))}${f("min", "Reorder level (alert at or below)", "number", v("min_qty", ""))}
+          ${f("buy", "Purchase price (per unit)", "number", v("buy_price", ""))}${f("sell", "Selling price (per unit, optional)", "number", v("sell_price", ""))}
+          ${f("reorder", "Usual order quantity (optional)", "number", v("reorder_qty", ""))}${f("date", i ? "Last purchase date" : "Purchase date", "date", i ? v("last_purchase") : localDate())}
+          ${f("supplier", "Supplier", "text", v("supplier"))}${f("phone", "Supplier phone", "tel", v("supplier_phone"))}
+          ${lbl("Notes", `<textarea id="sf_note" rows="2" class="${I}" placeholder="Brand, model, colour, shelf…">${v("note")}</textarea>`, "sm:col-span-2")}</div>
+        <button onclick="stkSaveForm('${id || ""}')" class="${BTN} bg-red-600 text-white w-full"><i data-lucide="save" class="h-4 w-4"></i>${i ? "Save changes" : "Add item"}</button>`);
+        if (!i) document.getElementById("sf_name").focus();
+      }
+      async function stkSaveForm(id) {
+        const v = (k) => document.getElementById("sf_" + k).value.trim(), n = (k) => { const x = parseFloat(v(k)); return isFinite(x) && x > 0 ? x : 0; };
+        const name = v("name");
+        if (!name) { alert("Please enter the item name."); return; }
+        const now = new Date().toISOString(), today = localDate();
+        const row = { name, category: v("category"), unit: v("unit") || "pcs", qty: n("qty"), min_qty: n("min"), reorder_qty: n("reorder"), buy_price: n("buy"), sell_price: v("sell") === "" ? null : n("sell"), supplier: v("supplier"), supplier_phone: v("phone"), last_purchase: v("date") || null, note: v("note") };
+        if (!id) {
+          row.status = row.qty > 0 ? "active" : "out";
+          const r = await sb.from("stock_items").insert([row]).select();
+          if (r.error) { alert("Could not add the item: " + r.error.message); return; }
+          if (row.qty > 0 && row.buy_price > 0) {
+            const h = await sb.from("stock_prices").insert([{ item_id: r.data[0].id, date: row.last_purchase || today, price: row.buy_price, qty: row.qty, supplier: row.supplier }]).select();
+            if (!h.error) STKP.unshift(h.data[0]);
+          }
+          STK.push(r.data[0]);
+        } else {
+          const it = stkItem(id), old = Number(it.buy_price);
+          if (row.buy_price !== old && row.buy_price > 0) {
+            if (old > 0) row.prev_price = old;
+            const h = await sb.from("stock_prices").insert([{ item_id: id, date: today, price: row.buy_price, qty: 0, supplier: row.supplier }]).select();
+            if (!h.error) STKP.unshift(h.data[0]);
+          }
+          if (it.status !== "archived") {
+            if (row.qty > 0 && ["out", "finished"].includes(it.status)) row.status = "active";
+            if (row.qty === 0 && it.status === "active") row.status = "out";
+          }
+          if (!(await stkSave(id, row))) return;
+        }
+        closeModal();
+        renderMain();
+      }
+
+      /* ---- restock (records a purchase + price history) ---- */
+      function stkRestock(id, q = "") {
+        const i = stkItem(id);
+        if (!i) return;
+        S.rsId = id;
+        const f = (k, l, type, val, extra = "") => lbl(l, `<input id="rs_${k}" type="${type}" ${type === "number" ? 'min="0" step="any" inputmode="decimal" oninput="rsCalc()"' : ""} class="${I}" value="${esc(val)}" ${extra} autocomplete="off">`);
+        stkModal(`${mhead("Restock: " + esc(i.name), "Currently " + qf(i.qty) + " " + esc(i.unit) + " · last price " + m2(i.buy_price))}
+        <div class="grid grid-cols-2 gap-3">${f("qty", "Quantity bought (" + esc(i.unit) + ")", "number", q)}${f("price", "Price per unit (Rs)", "number", Number(i.buy_price) || "")}${f("date", "Purchase date", "date", localDate())}${f("sup", "Supplier", "text", i.supplier || "")}
+        ${lbl("Note (optional)", `<input id="rs_note" class="${I}" autocomplete="off">`, "col-span-2")}</div>
+        <div class="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 text-sm flex justify-between"><span class="text-slate-500">Total cost · new stock</span><b><span id="rs_tot">Rs 0</span> · <span id="rs_new">${qf(i.qty)}</span> ${esc(i.unit)}</b></div>
+        <button onclick="doRestock('${i.id}')" class="${BTN} bg-red-600 text-white w-full"><i data-lucide="check" class="h-4 w-4"></i>Save purchase</button>`);
+        rsCalc();
+        document.getElementById(q ? "rs_price" : "rs_qty").focus();
+      }
+      function rsCalc() {
+        const i = stkItem(S.rsId), q = parseFloat(document.getElementById("rs_qty").value) || 0, p = parseFloat(document.getElementById("rs_price").value) || 0;
+        document.getElementById("rs_tot").textContent = m2(q * p);
+        document.getElementById("rs_new").textContent = qf(Number(i.qty) + q);
+      }
+      async function doRestock(id) {
+        const i = stkItem(id), v = (k) => document.getElementById("rs_" + k).value.trim();
+        const q = parseFloat(v("qty")), p = parseFloat(v("price")), date = v("date") || localDate();
+        if (!(q > 0)) { alert("Enter the quantity you bought."); return; }
+        if (!(p >= 0)) { alert("Enter the price per unit."); return; }
+        const sup = v("sup"), old = Number(i.buy_price);
+        const h = await sb.from("stock_prices").insert([{ item_id: id, date, price: p, qty: q, supplier: sup, note: v("note") }]).select();
+        if (h.error) { alert("Could not save the purchase: " + h.error.message); return; }
+        STKP.unshift(h.data[0]);
+        const patch = { qty: Number(i.qty) + q, buy_price: p, last_purchase: date, status: "active", need_buy: false, supplier: sup || i.supplier };
+        if (p !== old && old > 0) patch.prev_price = old;
+        if (await stkSave(id, patch)) { closeModal(); renderMain(); }
+      }
+
+      /* ---- adjust / status ---- */
+      function stkAdjust(id) {
+        const i = stkItem(id);
+        if (!i) return;
+        S.adId = id;
+        stkModal(`${mhead("Adjust quantity: " + esc(i.name), "Currently " + qf(i.qty) + " " + esc(i.unit))}
+        ${lbl("What happened?", `<select id="ad_mode" class="${I}" onchange="adCalc()"><option value="use">Used / sold (take out)</option><option value="add">Add stock (found / returned, no purchase)</option><option value="set">Set exact count (stock-taking)</option></select>`)}
+        ${lbl("Quantity (" + esc(i.unit) + ")", `<input id="ad_qty" type="number" min="0" step="any" inputmode="decimal" class="${I}" oninput="adCalc()" autocomplete="off">`)}
+        <div class="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 text-sm flex justify-between"><span class="text-slate-500">New quantity</span><b id="ad_new">${qf(i.qty)} ${esc(i.unit)}</b></div>
+        <button onclick="doAdjust('${i.id}')" class="${BTN} bg-red-600 text-white w-full"><i data-lucide="check" class="h-4 w-4"></i>Update quantity</button>`);
+        document.getElementById("ad_qty").focus();
+      }
+      const adNew = (i) => {
+        const m = document.getElementById("ad_mode").value, q = parseFloat(document.getElementById("ad_qty").value) || 0, c = Number(i.qty);
+        return m === "use" ? c - q : m === "add" ? c + q : q;
+      };
+      function adCalc() {
+        const i = stkItem(S.adId), n = adNew(i), el = document.getElementById("ad_new");
+        el.textContent = qf(Math.max(n, 0)) + " " + i.unit;
+        el.className = n < 0 ? "text-rose-600" : "";
+      }
+      async function doAdjust(id) {
+        const i = stkItem(id), n = adNew(i);
+        if (!(parseFloat(document.getElementById("ad_qty").value) >= 0) || document.getElementById("ad_qty").value === "") { alert("Enter a quantity."); return; }
+        if (n < 0) { alert("Not enough stock: only " + qf(i.qty) + " " + i.unit + " available."); return; }
+        const patch = { qty: n };
+        if (i.status !== "archived") {
+          if (n === 0 && i.status === "active") patch.status = "out";
+          if (n > 0 && ["out", "finished"].includes(i.status)) patch.status = "active";
+        }
+        if (await stkSave(id, patch)) { closeModal(); renderMain(); }
+      }
+      async function stkMark(id, status) {
+        const i = stkItem(id);
+        if (!confirm("Set “" + i.name + "” to " + (status === "out" ? "Out of stock" : "Finished") + "? Its quantity becomes 0 and it goes on the purchase list.")) return;
+        if (await stkSave(id, { qty: 0, status })) { closeModal(); renderMain(); }
+      }
+      async function stkToggleBuy(id) {
+        if (await stkSave(id, { need_buy: !stkItem(id).need_buy })) { closeModal(); renderMain(); }
+      }
+      async function stkArchive(id) {
+        const i = stkItem(id), arch = i.status === "archived";
+        if (!arch && !confirm("Archive “" + i.name + "”? It stays in your records but leaves the stock and purchase lists.")) return;
+        if (await stkSave(id, { status: arch ? (Number(i.qty) > 0 ? "active" : "out") : "archived", need_buy: false })) { closeModal(); renderMain(); }
+      }
+      async function stkDelete(id) {
+        const i = stkItem(id);
+        if (!confirm("Delete “" + i.name + "” and its price history? This cannot be undone.")) return;
+        const r = await sb.from("stock_items").delete().eq("id", id).select("id");
+        if (r.error || !r.data.length) { alert("Could not delete the item."); return; }
+        STK = STK.filter((x) => x.id !== id);
+        STKP = STKP.filter((h) => h.item_id !== id);
+        closeModal();
+        renderMain();
+      }
+
       /* ---------- Settings page (logo + shop details) ---------- */
       function settingsPage() {
         S.logoTmp = undefined;
@@ -1211,7 +1539,7 @@ ${st === "Paid" ? `<div class="pointer-events-none fixed inset-0 flex items-cent
           day = data.filter((e) => e.date === S.date);
         document.getElementById("tabs").innerHTML = TABS.map(
           ([k, l, ic]) =>
-            `<button onclick="goTab('${k}')" class="flex-1 lg:flex-none flex flex-col lg:flex-row items-center gap-1 lg:gap-3 rounded-lg px-3 py-2 lg:py-2.5 text-[11px] lg:text-sm font-semibold ${T === k ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900" : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"}"><i data-lucide="${ic}" class="h-5 w-5 lg:h-4 lg:w-4"></i><span>${l}</span></button>`,
+            `<button onclick="goTab('${k}')" class="flex-1 lg:flex-none flex flex-col lg:flex-row items-center gap-1 lg:gap-3 rounded-lg px-1.5 lg:px-3 py-2 lg:py-2.5 text-[10px] lg:text-sm font-semibold ${T === k ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900" : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"}"><i data-lucide="${ic}" class="h-5 w-5 lg:h-4 lg:w-4"></i><span>${l}</span></button>`,
         ).join("");
 
         if (T === "dash") {
@@ -1245,6 +1573,8 @@ ${st === "Paid" ? `<div class="pointer-events-none fixed inset-0 flex items-cent
           )
           .join("")}
       </div>`;
+        } else if (T === "stock") {
+          m.innerHTML = stockPage();
         } else if (T === "inv") {
           m.innerHTML = invPage();
         } else if (T === "set") {
@@ -1344,7 +1674,7 @@ ${st === "Paid" ? `<div class="pointer-events-none fixed inset-0 flex items-cent
       }
       async function sync(force) {
         const fresh = await fetchAll();
-        const balChanged = await loadBal();
+        const balChanged = (await loadBal()) | (await loadStock());
         if (balChanged || force || JSON.stringify(fresh) !== JSON.stringify(data)) {
           data = fresh;
           renderMain();
@@ -1477,6 +1807,7 @@ ${st === "Paid" ? `<div class="pointer-events-none fixed inset-0 flex items-cent
           await loadBal();
           await loadSettings();
           await loadInvs();
+          await loadStock();
         } catch (err) {
           m.innerHTML = `<div class="${CARD} max-w-md mx-auto mt-10 space-y-3"><div class="font-semibold text-rose-600">Could not load data</div><p class="text-sm text-slate-500">${esc(err.message || err)}</p><div class="flex gap-2"><button onclick="boot()" class="${BTN} bg-red-600 text-white">Retry</button><button onclick="signOut()" class="${GHOST}">Sign out</button></div></div>`;
           return;
